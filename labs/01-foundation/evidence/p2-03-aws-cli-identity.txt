@@ -1,0 +1,11 @@
+== AWS CLI version ==
+aws-cli/2.42.6 Python/3.14.10 Linux/6.6.87.2-microsoft-standard-WSL2 exe/x86_64.ubuntu.24
+== Default region ==
+us-east-2
+== Who am I (account ID redacted) ==
+{
+    "UserId": "AROAU3YAFPAVYBU7GXZLT:44d824a8-3031-701d-5168-cda575e77694",
+    "Account": "XXXXXXXXXXXX",
+    "Arn": "arn:aws:sts::XXXXXXXXXXXX:assumed-role/AccountFullAccessRole/44d824a8-3031-701d-5168-cda575e77694"
+}
+== IAM users in account (should be empty: no long-lived user keys) ==

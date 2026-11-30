@@ -1,0 +1,13 @@
+== Terraform version ==
+Terraform v1.17.2
+on linux_amd64
+
+== Installed at ==
+/usr/bin/terraform
+== Installed from (package source) ==
+terraform:
+  Installed: 1.17.2-1
+  Candidate: 1.17.2-1
+  Version table:
+== HashiCorp source entry ==
+deb [arch=amd64 signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com noble main

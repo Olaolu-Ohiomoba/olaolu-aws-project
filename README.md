@@ -1,0 +1,55 @@
+# olaolu-aws-project: Cloud Engineering Lab Portfolio
+
+Hands-on, production-style cloud engineering labs on **AWS**, built by **Olaolu Ohiomoba** to demonstrate infrastructure as code, CI/CD, security, identity, observability, cost control and disaster recovery.
+
+> **These are labs, not production systems.** Every number in this repository is a **lab measurement**.
+
+## How these labs were chosen
+
+I analysed **2,385 US cloud job postings** (HiringCafe, November 2026; the top 70 results pages for "cloud", using each posting's skill tags) to find what employers ask for most, then built each lab around a common production problem that those skills solve.
+
+| Skill or area | Share of postings |
+| --- | --- |
+| AWS | 52% |
+| Azure | 47% |
+| Infrastructure as code (any tool) | 42% |
+| Python | 40% |
+| Terraform | 38% |
+| Kubernetes | 29% |
+| Identity (IAM, Entra ID, SAML/OIDC, RBAC, SSO) | 20% |
+
+Method notes: a large sample of the most relevant postings, not all listings; skill tags mostly capture tools, so frameworks such as NIST are undercounted.
+
+## Labs
+
+| # | Lab | Problem it solves | Status |
+| --- | --- | --- | --- |
+| 1 | [Terraform foundation and keyless CI/CD](labs/01-foundation/) | Hand-built, unreviewed infrastructure and long-lived cloud keys | In progress |
+| 2 | Highly available, self-healing web tier | A single server that fails under load | Planned |
+| 3 | Kubernetes platform: limits, autoscaling, GitOps | Runaway workloads and unsafe releases | Planned |
+| 4 | Observability and incident response | Outages found by customers first | Planned |
+| 5 | Identity, least privilege and auto-remediation | Excessive access and undetected misconfiguration | Planned |
+| 6 | FinOps: cost guardrails and a cost janitor | Surprise cloud bills | Planned |
+| 7 | Backup, disaster recovery and region rebuild | Untested backups | Planned |
+| 8 | Azure landing zone governance (optional) | An ungoverned Azure subscription | Planned |
+
+## Approach
+
+- **Everything as code:** Terraform, reviewed through pull requests.
+- **No long-lived credentials:** people sign in with short-lived credentials (`aws login`); pipelines use OIDC federation.
+- **Security and compliance built in:** each lab maps its controls to NIST SP 800-53 Rev. 5 and CIS Benchmarks ("implements controls aligned to", never "certified").
+- **Cost-aware:** labs run in sessions and are destroyed afterwards; costs are logged in [docs/cost-log.md](docs/cost-log.md).
+- **Operated, not just built:** each lab includes deliberate failures, troubleshooting and recovery.
+
+## Repository layout
+
+```
+.
+├── README.md              # this index
+├── docs/
+│   └── cost-log.md        # every session: date, lab, hours, actual cost
+└── labs/
+    └── 01-foundation/
+        ├── README.md      # the lab's story, start to finish
+        └── evidence/      # screenshots and terminal output proving each claim
+```

@@ -1,0 +1,8 @@
+# Cost log
+
+Every working session, with actual AWS cost. All labs run on an AWS Free plan account (promotional credit) unless noted.
+
+| Date | Lab / phase | Hours (approx.) | Billable resources created | Actual cost | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 2026-11-29 | Lab 1 / Phase 1: secure the account | [add] | None | $0.00 | Budget alert created ($10/month) |
+| 2026-11-29 to 2026-11-30 | Lab 1 / Phase 2: workstation setup | [add] | None | $0.00 | Local tools only |

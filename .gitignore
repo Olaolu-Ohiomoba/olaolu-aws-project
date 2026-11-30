@@ -1,0 +1,41 @@
+# ---- Terraform ----
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+!*.example.tfvars
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+*.tfplan
+tfplan
+# Keep .terraform.lock.hcl committed: it pins provider versions.
+
+# ---- Secrets and credentials (never commit) ----
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+.aws/
+credentials
+*.secret
+
+# ---- Personal working files (kept outside the repo) ----
+notes.txt
+CLAUDE.md
+
+# ---- OS and editor clutter ----
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.vscode/
+.idea/

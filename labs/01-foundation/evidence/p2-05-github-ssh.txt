@@ -1,0 +1,11 @@
+== Git identity ==
+user.name=Olaolu Ohiomoba
+user.email=363023321+Olaolu-Ohiomoba@users.noreply.github.com
+init.defaultbranch=main
+core.autocrlf=input
+== My SSH public key fingerprint ==
+256 SHA256:d3csBUHqXfEb+rw7XhT2HLD91E8LF5cF3zc2jdAneYE Olaolu-Ohiomoba WSL DESKTOP-DVIT3D5 (ED25519)
+== GitHub host key I trusted (must match GitHub docs: SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU) ==
+github.com ED25519 SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU
+== Sign-in test ==
+Hi Olaolu-Ohiomoba! You've successfully authenticated, but GitHub does not provide shell access.
