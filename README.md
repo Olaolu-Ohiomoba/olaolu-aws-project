@@ -24,7 +24,7 @@ Method notes: a large sample of the most relevant postings, not all listings; sk
 
 | # | Lab | Problem it solves | Status |
 | --- | --- | --- | --- |
-| 1 | [Terraform foundation and keyless CI/CD](labs/01-foundation/) | Hand-built, unreviewed infrastructure and long-lived cloud keys | In progress |
+| 1 | [Terraform foundation and keyless CI/CD](labs/01-foundation/) | Hand-built, unreviewed infrastructure and long-lived cloud keys | In progress (Phases 1–3 complete) |
 | 2 | Highly available, self-healing web tier | A single server that fails under load | Planned |
 | 3 | Kubernetes platform: limits, autoscaling, GitOps | Runaway workloads and unsafe releases | Planned |
 | 4 | Observability and incident response | Outages found by customers first | Planned |
@@ -51,5 +51,6 @@ Method notes: a large sample of the most relevant postings, not all listings; sk
 └── labs/
     └── 01-foundation/
         ├── README.md      # the lab's story, start to finish
+        ├── bootstrap/     # Terraform: the remote state bucket
         └── evidence/      # screenshots and terminal output proving each claim
 ```

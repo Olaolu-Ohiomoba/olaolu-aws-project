@@ -1,0 +1,87 @@
+== 1. Versioning (expect: Enabled) ==
+{
+    "Status": "Enabled"
+}
+== 2. Encryption at rest (expect: AES256) ==
+{
+    "ServerSideEncryptionConfiguration": {
+        "Rules": [
+            {
+                "ApplyServerSideEncryptionByDefault": {
+                    "SSEAlgorithm": "AES256"
+                },
+                "BucketKeyEnabled": false,
+                "BlockedEncryptionTypes": {
+                    "EncryptionType": [
+                        "SSE-C"
+                    ]
+                }
+            }
+        ]
+    }
+}
+== 3. Public access block (expect: all four true) ==
+{
+    "PublicAccessBlockConfiguration": {
+        "BlockPublicAcls": true,
+        "IgnorePublicAcls": true,
+        "BlockPublicPolicy": true,
+        "RestrictPublicBuckets": true
+    }
+}
+== 4. Ownership (expect: BucketOwnerEnforced) ==
+{
+    "OwnershipControls": {
+        "Rules": [
+            {
+                "ObjectOwnership": "BucketOwnerEnforced"
+            }
+        ]
+    }
+}
+== 5. TLS-only policy (expect: Deny when SecureTransport=false) ==
+{"Version":"2012-10-17","Statement":[{"Sid":"DenyInsecureTransport","Effect":"Deny","Principal":"*","Action":"s3:*","Resource":["arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/*","arn:aws:s3:::olaolu-aws-project-tfstate-afbd78"],"Condition":{"Bool":{"aws:SecureTransport":"false"}}}]}
+== 6. Lifecycle (expect: noncurrent versions expire after 90 days) ==
+{
+    "TransitionDefaultMinimumObjectSize": "all_storage_classes_128K",
+    "Rules": [
+        {
+            "ID": "expire-old-state-versions",
+            "Filter": {
+                "Prefix": ""
+            },
+            "Status": "Enabled",
+            "NoncurrentVersionExpiration": {
+                "NoncurrentDays": 90
+            },
+            "AbortIncompleteMultipartUpload": {
+                "DaysAfterInitiation": 7
+            }
+        }
+    ]
+}
+== 7. Tags (expect: Project, Owner, ManagedBy...) ==
+{
+    "TagSet": [
+        {
+            "Key": "Project",
+            "Value": "olaolu-aws-project"
+        },
+        {
+            "Key": "Environment",
+            "Value": "shared"
+        },
+        {
+            "Key": "Owner",
+            "Value": "Olaolu-Ohiomoba"
+        },
+        {
+            "Key": "ManagedBy",
+            "Value": "terraform"
+        },
+        {
+            "Key": "Lab",
+            "Value": "01-foundation"
+        }
+    ]
+}

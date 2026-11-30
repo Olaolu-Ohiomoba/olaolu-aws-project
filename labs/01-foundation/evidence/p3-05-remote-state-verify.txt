@@ -1,0 +1,29 @@
+== State object in S3 ==
+2026-11-30 09:09:05      13459 terraform.tfstate
+== Resources tracked in remote state ==
+data.aws_iam_policy_document.tfstate
+aws_s3_bucket.tfstate
+aws_s3_bucket_lifecycle_configuration.tfstate
+aws_s3_bucket_ownership_controls.tfstate
+aws_s3_bucket_policy.tfstate
+aws_s3_bucket_public_access_block.tfstate
+aws_s3_bucket_server_side_encryption_configuration.tfstate
+aws_s3_bucket_versioning.tfstate
+== Plan against remote state ==
+aws_s3_bucket.tfstate: Refreshing state... [id=olaolu-aws-project-tfstate-afbd78]
+aws_s3_bucket_ownership_controls.tfstate: Refreshing state... [id=olaolu-aws-project-tfstate-afbd78]
+aws_s3_bucket_versioning.tfstate: Refreshing state... [id=olaolu-aws-project-tfstate-afbd78]
+aws_s3_bucket_server_side_encryption_configuration.tfstate: Refreshing state... [id=olaolu-aws-project-tfstate-afbd78]
+aws_s3_bucket_public_access_block.tfstate: Refreshing state... [id=olaolu-aws-project-tfstate-afbd78]
+data.aws_iam_policy_document.tfstate: Reading...
+data.aws_iam_policy_document.tfstate: Read complete after 0s [id=3090159743]
+aws_s3_bucket_policy.tfstate: Refreshing state... [id=olaolu-aws-project-tfstate-afbd78]
+aws_s3_bucket_lifecycle_configuration.tfstate: Refreshing state... [id=olaolu-aws-project-tfstate-afbd78]
+
+No changes. Your infrastructure matches the configuration.
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.
+== Local state files remaining (should be none) ==
+-rw-r--r-- 1 olaol olaol     0 Nov 30 09:09 terraform.tfstate
+-rw-r--r-- 1 olaol olaol 13459 Nov 30 09:09 terraform.tfstate.backup

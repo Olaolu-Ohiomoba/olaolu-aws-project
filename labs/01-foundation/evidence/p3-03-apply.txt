@@ -1,0 +1,29 @@
+aws_s3_bucket.tfstate: Creating...
+aws_s3_bucket.tfstate: Creation complete after 1s [id=olaolu-aws-project-tfstate-afbd78]
+data.aws_iam_policy_document.tfstate: Reading...
+aws_s3_bucket_ownership_controls.tfstate: Creating...
+aws_s3_bucket_versioning.tfstate: Creating...
+aws_s3_bucket_public_access_block.tfstate: Creating...
+aws_s3_bucket_server_side_encryption_configuration.tfstate: Creating...
+data.aws_iam_policy_document.tfstate: Read complete after 0s [id=3090159743]
+aws_s3_bucket_public_access_block.tfstate: Creation complete after 0s [id=olaolu-aws-project-tfstate-afbd78]
+aws_s3_bucket_policy.tfstate: Creating...
+aws_s3_bucket_ownership_controls.tfstate: Creation complete after 1s [id=olaolu-aws-project-tfstate-afbd78]
+aws_s3_bucket_policy.tfstate: Creation complete after 0s [id=olaolu-aws-project-tfstate-afbd78]
+aws_s3_bucket_server_side_encryption_configuration.tfstate: Creation complete after 1s [id=olaolu-aws-project-tfstate-afbd78]
+aws_s3_bucket_versioning.tfstate: Creation complete after 2s [id=olaolu-aws-project-tfstate-afbd78]
+aws_s3_bucket_lifecycle_configuration.tfstate: Creating...
+aws_s3_bucket_lifecycle_configuration.tfstate: Still creating... [00m10s elapsed]
+aws_s3_bucket_lifecycle_configuration.tfstate: Still creating... [00m20s elapsed]
+aws_s3_bucket_lifecycle_configuration.tfstate: Still creating... [00m30s elapsed]
+aws_s3_bucket_lifecycle_configuration.tfstate: Still creating... [00m40s elapsed]
+aws_s3_bucket_lifecycle_configuration.tfstate: Still creating... [00m50s elapsed]
+aws_s3_bucket_lifecycle_configuration.tfstate: Creation complete after 56s [id=olaolu-aws-project-tfstate-afbd78]
+
+Apply complete! Resources: 7 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+region = "us-east-2"
+state_bucket_arn = "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78"
+state_bucket_name = "olaolu-aws-project-tfstate-afbd78"

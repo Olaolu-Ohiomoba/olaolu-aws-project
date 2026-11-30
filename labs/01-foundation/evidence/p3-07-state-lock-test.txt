@@ -1,0 +1,32 @@
+== While Terminal 1 held the lock (apply waiting for approval): ==
+
+Error: Error acquiring the state lock
+
+Error message: operation error S3: PutObject, https response error
+StatusCode: 412, RequestID: ASHR6EW3YFR9T8QE, HostID:
+40XWB9xKLnYRDj9GeOzoN9TAH84QH6dGFbC7RJVnQoMfC0YHVccqXsV5BmLRnBzCIHNdlAcCJnaqrrX1u2Vmg1Z8Y30CesWO,
+api error PreconditionFailed: At least one of the pre-conditions you
+specified did not hold
+Lock Info:
+  ID:        9c75af1e-506b-ade8-c39d-2edf970691a1
+  Path:      olaolu-aws-project-tfstate-afbd78/bootstrap/terraform.tfstate
+  Operation: OperationTypeApply
+  Who:       olaol@DESKTOP-DVIT3D5
+  Version:   1.17.2
+  Created:   2026-11-30 16:03:24.374427839 +0000 UTC
+  Info:      
+
+
+Terraform acquires a state lock to protect the state from being written
+by multiple users at the same time. Please resolve the issue above and try
+again. For most commands, you can disable locking with the "-lock=false"
+flag, but this is not recommended.
+
+== After the lock was released: ==
+2026-11-30 09:09:05      13459 terraform.tfstate
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.
+
+== Local state copies (should be none) ==
+ls: cannot access 'terraform.tfstate*': No such file or directory
