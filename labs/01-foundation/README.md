@@ -1,6 +1,6 @@
 # Lab 1: Terraform Foundation and Keyless CI/CD
 
-> **Status: in progress.** Phases 1–3 complete: account security, workstation setup, and Terraform remote state in S3. Next: reusable modules and environments, then a keyless GitHub Actions pipeline and drift detection.
+> **Status: in progress.** Phases 1–4 complete: account security, workstation setup, Terraform remote state in S3, and reusable modules deploying dev and prod networks plus an account-wide security baseline. Next: a keyless GitHub Actions pipeline (OIDC) and drift detection.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
@@ -11,6 +11,9 @@
   - Zero long-lived credentials for people: AWS access uses short-lived role credentials; GitHub uses a passphrase-protected SSH key.
   - State bucket created from code: plan reviewed (**7 to add, 0 to destroy**), applied from the saved plan, then **7 of 7 security controls confirmed by AWS's own API responses**.
   - State locking proven: a second Terraform run was **refused** while the first held the lock.
+  - One network module deployed **two environments** (dev, prod); the only differences between them are **4 reviewed input lines**.
+  - Account baseline in code: CloudTrail with log file validation, EBS encryption by default, account-wide S3 Block Public Access, and the console-built budget **imported** without changing its settings (**1 imported, 10 added, 1 changed (tags only), 0 destroyed**).
+  - All three environments (account, dev, prod) plan as **no changes** against AWS.
 
 ## 2. Why this lab: the problem and the evidence
 
@@ -25,7 +28,7 @@ Requirements:
 4. Terraform state stored centrally: private, encrypted, versioned and locked.
 5. A cost alert in place before any resources exist.
 
-## 3. Architecture (Phases 1–3)
+## 3. Architecture
 
 ```mermaid
 flowchart LR
@@ -49,18 +52,66 @@ flowchart LR
     U -- "git push over SSH<br/>Ed25519 key + passphrase" --> GH
 ```
 
-**Repository layout for this lab so far:**
+**Phase 4: modules, environments and the account baseline.** Each environment is a separate Terraform configuration with its own state file, so a mistake in dev can't touch prod or the account baseline.
+
+```mermaid
+flowchart TB
+    subgraph CODE["Repository"]
+        NM["modules/network"]
+        AB["modules/account-baseline"]
+    end
+
+    subgraph STATE["S3 state bucket (one state file per environment)"]
+        SD["dev/terraform.tfstate"]
+        SP["prod/terraform.tfstate"]
+        SA["account/terraform.tfstate"]
+    end
+
+    subgraph AWS["AWS account (us-east-2)"]
+        subgraph DEV["dev VPC 10.10.0.0/16"]
+            D1["2 public + 2 private subnets<br/>2 Availability Zones"]
+        end
+        subgraph PROD["prod VPC 10.20.0.0/16"]
+            P1["2 public + 2 private subnets<br/>2 Availability Zones"]
+        end
+        subgraph BASE["Account baseline"]
+            CT["CloudTrail<br/>log file validation"]
+            LB["Trail log bucket<br/>encrypted · TLS-only · 365-day retention"]
+            EBS["EBS encryption by default"]
+            BPA["S3 Block Public Access<br/>account-wide"]
+            BUD["Budget $10/month<br/>imported from console"]
+        end
+    end
+
+    NM -- "envs/dev" --> DEV
+    NM -- "envs/prod" --> PROD
+    AB -- "envs/account" --> BASE
+    CT --> LB
+    DEV -.-> SD
+    PROD -.-> SP
+    BASE -.-> SA
 ```
+
+**Repository layout:**
+```
+modules/                            # reusable; later labs use them too
+├── network/                        # VPC, subnets, route tables, locked default SG
+└── account-baseline/               # CloudTrail + log bucket, EBS default encryption, S3 BPA
 labs/01-foundation/
 ├── README.md
-├── bootstrap/                # creates the state bucket, then stores its own state in it
-│   ├── versions.tf           # Terraform >= 1.10, AWS provider ~> 6.0
-│   ├── providers.tf          # region us-east-2 + default tags on every resource
-│   ├── variables.tf          # region, bucket name
-│   ├── main.tf               # bucket + 6 security settings
-│   ├── outputs.tf
-│   ├── backend.tf            # S3 backend with native locking
-│   └── .terraform.lock.hcl   # pinned provider version + checksums
+├── bootstrap/                      # creates the state bucket, then stores its own state in it
+│   ├── versions.tf                 # Terraform >= 1.10, AWS provider ~> 6.0
+│   ├── providers.tf                # region us-east-2 + default tags on every resource
+│   ├── variables.tf · main.tf · outputs.tf
+│   ├── backend.tf                  # S3 backend with native locking
+│   └── .terraform.lock.hcl         # pinned provider version + checksums
+├── envs/
+│   ├── account/                    # account baseline + budget (state: account/)
+│   │   ├── main.tf · budget.tf · variables.tf · outputs.tf
+│   │   ├── account.example.tfvars  # placeholder; the real terraform.tfvars is git-ignored
+│   │   └── backend.tf · providers.tf · versions.tf · .terraform.lock.hcl
+│   ├── dev/                        # network, 10.10.0.0/16 (state: dev/)
+│   └── prod/                       # network, 10.20.0.0/16 (state: prod/)
 └── evidence/
 ```
 
@@ -81,6 +132,17 @@ labs/01-foundation/
 | `prevent_destroy` on the bucket | A `terraform destroy` can't delete the project's state | Deliberate extra step to remove it at the very end |
 | Noncurrent versions expire after 90 days | Recovery window for bad state, without unbounded storage | Versions older than 90 days can't be restored |
 | Saved plans: `plan -out=tfplan`, then `apply tfplan` | What gets applied is exactly what was reviewed; a stale plan is refused | One more command per change |
+| Modules at the repository root; one configuration per environment, each with its own state file | Dev and prod are built from the same reviewed code; a mistake in one environment can't change another | Some duplicated wiring files per environment |
+| Separate `envs/account` configuration for account-wide settings | Settings that exist once per account (CloudTrail, EBS default, S3 BPA, budget) aren't duplicated per environment | One more configuration to plan and apply |
+| No NAT gateway | A NAT gateway costs about $30+/month even when idle; nothing in the private subnets needs outbound internet yet | Private subnets have no internet route until a later lab adds NAT or VPC endpoints |
+| No VPC flow logs yet | Avoids log storage cost before there is traffic to analyse | Network traffic isn't recorded; flow logs come with the observability lab (Lab 4) |
+| Default security group stripped of all rules | Anything accidentally placed in the default group gets no traffic | Every workload needs its own explicit security group |
+| `map_public_ip_on_launch = false`, including public subnets | Public IPs are a deliberate choice per resource, never automatic | One extra setting when a public IP is really needed |
+| Non-overlapping CIDRs (dev 10.10.0.0/16, prod 10.20.0.0/16) | Keeps VPC peering or a VPN between environments possible later | Address plan must be tracked |
+| Single-Region CloudTrail trail | This account type is fixed to us-east-2, so a multi-Region trail isn't available; all activity is in this Region anyway | Deviates from the CIS recommendation of a multi-Region trail; revisit on a standard account |
+| Trail bucket policy scoped with `aws:SourceArn` | Only this trail can write to the bucket (prevents the "confused deputy" problem) | The trail ARN is computed in code so the policy exists before the trail |
+| Imported the console budget with an `import` block instead of re-creating it | Keeps the budget's history and its verified alert email; shows how to bring hand-built resources under code | The code had to match the live settings exactly before applying (see troubleshooting) |
+| Alert email in a git-ignored `terraform.tfvars`, with a committed `account.example.tfvars` | The personal email never enters the repository | Each workstation needs its own tfvars file |
 
 ## 5. Prerequisites
 
@@ -129,6 +191,19 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 | 3.6 | Asked AWS for each security setting | 7 of 7 controls confirmed (table below) | [p3-06](evidence/p3-06-security-controls.txt) |
 | 3.7 | Lock test with two terminals | Second run **refused** while the first held the lock | [p3-07](evidence/p3-07-state-lock-test.txt) |
 
+### Phase 4: modules and environments
+
+| Step | What was done | Result | Evidence |
+| --- | --- | --- | --- |
+| 4A | Designed the layout: modules at the repository root, one configuration and state file per environment | Layout agreed before writing code | n/a |
+| 4B | Wrote `modules/network` (inputs validated: CIDR format, 2–3 Availability Zones) | `terraform validate` passes | n/a |
+| 4C | `envs/dev` from the module: plan, review, apply, verify | **13 to add, 0 to destroy**; all network checks pass; plan afterwards = no changes | [p4-01](evidence/p4-01-dev-plan.txt), [p4-02](evidence/p4-02-dev-apply.txt), [p4-03](evidence/p4-03-dev-verify.txt) |
+| 4D | `envs/prod` copied from dev; only 4 values changed | `diff` shows **exactly the 4 intended lines**; 13 added | [p4-04](evidence/p4-04-dev-vs-prod-diff.txt), [p4-05](evidence/p4-05-prod-plan.txt), [p4-06](evidence/p4-06-prod-apply.txt) |
+| 4E-1 | Read-only discovery of account settings before writing code | No trail; EBS default encryption off; no account-level S3 BPA; one console budget | [p4-07](evidence/p4-07-account-baseline-discovery.txt) |
+| 4E-2 | `modules/account-baseline` and `envs/account`, with an `import` block for the budget | Final plan: **1 to import, 10 to add, 1 to change (tags only), 0 to destroy** | [p4-08](evidence/p4-08-account-plan.txt) |
+| 4E-3 | Applied the saved plan, removed the `import` block, verified with the AWS CLI | **1 imported, 10 added, 1 changed, 0 destroyed**; 8 of 8 checks pass | [p4-09](evidence/p4-09-account-apply.txt), [p4-10](evidence/p4-10-account-verify.txt) |
+| 4F | Planned all three environments with `-detailed-exitcode` | account, dev, prod: exit code **0** (no changes) | [p4-11](evidence/p4-11-all-envs-no-drift.txt) |
+
 ## 7. Testing and validation
 
 **Security controls, as reported by the AWS API (`aws s3api get-*`):**
@@ -156,6 +231,29 @@ Lock Info:
 
 The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes the `.tflock` object only if it doesn't already exist (a conditional write), so S3 itself rejects a second writer. Answering "no" in Terminal 1 released the lock; the state object's timestamp was unchanged, and `terraform plan` returned no changes.
 
+**Phase 4 network checks (dev shown; prod identical apart from CIDRs):**
+
+| # | Check | Result |
+| --- | --- | --- |
+| 1 | Subnets spread across 2 Availability Zones (us-east-2a, 2b) | Pass |
+| 2 | `MapPublicIpOnLaunch` false on all 4 subnets | Pass |
+| 3 | Private route table has only the local route (no internet path) | Pass |
+| 4 | Default security group: no inbound, no outbound rules | Pass |
+| 5 | Plan after apply: no changes | Pass |
+
+**Phase 4 account baseline, as reported by the AWS API:**
+
+| # | Check | AWS response | Result |
+| --- | --- | --- | --- |
+| 1 | Trail configuration | `LogFileValidation: True`, `GlobalEvents: True`, `MultiRegion: False` (by design) | Pass |
+| 2 | Trail status | `IsLogging: True`, `LatestDeliveryError: None` | Pass |
+| 3 | Log delivery | Log files and signed digest files present in the trail bucket | Pass |
+| 4 | EBS encryption by default | `"EbsEncryptionByDefault": true` | Pass |
+| 5 | Account-level S3 Block Public Access | all four settings `true` | Pass |
+| 6 | Budget filter survived the import | still excludes `RECORD_TYPE` Credit and Refund | Pass |
+| 7 | Budget tags | the five project tags | Pass |
+| 8 | Plan after removing the `import` block | No changes | Pass |
+
 ## 8. Troubleshooting log
 
 | Symptom | Cause | Fix |
@@ -167,6 +265,11 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 | VS Code didn't show "WSL: Ubuntu" | WSL extension not installed; folder opened from the Windows side | Installed the WSL extension; reopened with `code .` from the Ubuntu terminal |
 | Evidence file started with `]633;E;…` | VS Code terminal shell-integration codes captured into the file | Removed the codes; check each saved file |
 | `terraform console` didn't create a `.tflock` | `console` doesn't hold the state lock in this setup | Held the lock with an `apply` paused at its approval prompt (temporary tag, answered "no", tag removed) |
+| First budget import plan showed the budget's credits/refunds filter, `metrics` and `billing_view_arn` being **removed**, and all 3 alerts being re-created | After an import, Terraform changes the resource to match the code; the code didn't yet describe those console settings | Read every `~` line of the plan; added the missing arguments until the only change was adding tags. Without the filter, the $100 credit would have hidden real spend from the alerts |
+| Plan still re-created the alerts after the code was fixed | The email in `terraform.tfvars` differed from AWS's copy only in capitalisation | Compared lengths and a case-insensitive match; rewrote the file from the value AWS returned |
+| Two `account-baseline` folders in VS Code | Module files created inside `envs/account/modules/` by mistake | Deleted the duplicate; modules live only at the repository root |
+| VS Code underlined module inputs as "unexpected attribute" after a successful apply | The Terraform extension cached the module before its variables existed | `Developer: Reload Window`; `terraform validate` was already passing |
+| `Broken pipe` lines in the verification output | `head -n 5` stopped reading `aws s3 ls` early | Harmless; left in the evidence unedited |
 
 ## 9. Security considerations
 
@@ -175,6 +278,10 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 - State can contain sensitive values, so it lives only in the private, encrypted, TLS-only bucket. `*.tfstate`, `.terraform/` and saved plans are excluded by `.gitignore`.
 - A stuck lock is cleared with `terraform force-unlock <ID>` only after confirming no run is in progress.
 - Account IDs and personal email addresses are redacted from all evidence.
+- Account activity is recorded by CloudTrail; the log bucket accepts writes only from this trail (`aws:SourceArn`), over TLS, and keeps logs for 365 days. Signed digest files make deleted or altered logs detectable.
+- **Accepted risk:** the trail covers us-east-2 only. This account can't use other Regions, so no activity is unrecorded today; a standard account would use a multi-Region trail.
+- **Known gap:** no VPC flow logs yet (Lab 4).
+- The budget alert email is supplied from a git-ignored `terraform.tfvars`; only a placeholder example is committed.
 
 ## 10. Controls and compliance
 
@@ -193,7 +300,18 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | Protection of information at rest | SC-28 | SSE-S3 (AES-256) default encryption | p3-06 |
 | Transmission confidentiality | SC-8 | Bucket policy denies any request not using TLS | p3-06 |
 | Backup of state | CP-9 | S3 versioning keeps prior state versions for 90 days | p3-06 |
-| Cost guardrail | Not a NIST control (governance practice) | $10/month budget with verified email alerts | p1-02 |
+| Cost guardrail | Not a NIST control (governance practice) | $10/month budget with verified email alerts; now managed in Terraform | p1-02, p4-10 |
+| Audit events and record generation | AU-2, AU-12 | CloudTrail records management events, including global services | p4-10 |
+| Protection of audit information | AU-9 | Trail bucket: private, TLS-only, versioned, writable only by this trail; 365-day retention | p4-08, p4-10 |
+| Integrity of audit logs | SI-7 | CloudTrail log file validation (signed digest files) | p4-10 |
+| Protection of information at rest (compute) | SC-28 | EBS encryption by default for every new volume | p4-10 |
+| Access enforcement (account-wide) | AC-3 | S3 Block Public Access at the account level (all four settings) | p4-10 |
+| Boundary protection | SC-7 | Private subnets with no internet route; default security group with no rules; no automatic public IPs | p4-03 |
+| Baseline configuration (environments) | CM-2 | Dev and prod built from one module; the only differences are 4 reviewed inputs | p4-04 |
+| System component inventory | CM-8 | Every resource carries Project, Environment, Owner, ManagedBy and Lab tags | p4-10 |
+| Configuration monitoring (drift check) | CM-3, CM-6 | All three environments plan as no changes against AWS | p4-11 |
+
+**CIS AWS Foundations Benchmark alignment (Phase 4):** CloudTrail enabled (single-Region; deviation documented above), CloudTrail log file validation enabled, S3 Block Public Access at the account level, EBS default encryption enabled, and the default security group restricts all traffic. Not yet covered: VPC flow logs, CloudTrail encryption with KMS, CloudTrail integration with CloudWatch Logs.
 
 ## 11. Cost
 
@@ -201,12 +319,14 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | --- | --- | --- |
 | 1–2 | None | $0.00 |
 | 3 | One S3 bucket holding a ~13 KB state file plus versions | Estimated well under $0.01/month (storage and a few hundred requests); covered by the Free plan credit |
+| 4 | Two VPCs (subnets, route tables, internet gateways: no charge); one CloudTrail trail (first copy of management events: no charge); trail log bucket; account settings (no charge) | Estimated under $0.10/month, mostly log storage; no NAT gateway and no public IPv4 addresses, which are the usual hidden VPC costs |
 
 See the [cost log](../../docs/cost-log.md).
 
 ## 12. Cleanup
 
 - Phases 1–2 created no AWS resources.
+- **Phase 4 resources are kept while Lab 1 continues** (they cost almost nothing, and the pipeline phases deploy to them). To remove them: `terraform destroy` in `envs/prod`, then `envs/dev`. For `envs/account`, decide first whether to keep the trail and the budget; the trail bucket must be emptied (all object versions) before it can be deleted.
 - **The state bucket is intentionally kept**: it's shared infrastructure that every later lab's state will use, and it costs almost nothing.
 - To remove it at the very end of the portfolio: migrate or delete all state that uses it, remove `prevent_destroy`, empty every object version, then `terraform destroy` in `bootstrap/`.
 
@@ -220,7 +340,11 @@ See the [cost log](../../docs/cost-log.md).
 - Verify a migration (object present, state list, plan = no changes) before deleting the old copy.
 - Prove a control with the provider's own answer, not just the tool's success message, and test it by trying to break it (the lock test).
 - When a step doesn't behave as expected, check the evidence before moving on: the first lock-test method didn't actually hold a lock.
+- Discover what exists before writing code for it (read-only checks first).
+- An import plan is the riskiest plan: Terraform will "correct" the live resource to match the code. Read every changed line, not just the summary.
+- One module, many environments: reviewing the diff between environments is faster and safer than reviewing two separate builds.
+- Keep secrets and personal data out of code by design (git-ignored tfvars plus a committed example), not by remembering to redact.
 
 ## 14. Next
 
-Phase 4: reusable Terraform modules (network and account baseline) and separate dev/prod environments, each with its own state path in this bucket.
+Phase 5: keyless CI identity. A GitHub OIDC identity provider in AWS and two narrowly scoped roles (plan and apply), so GitHub Actions can run Terraform without any stored AWS keys.

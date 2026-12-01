@@ -1,0 +1,38 @@
+diff -u -x .terraform -x tfplan -x '*.lock.hcl' dev/backend.tf prod/backend.tf
+--- dev/backend.tf	2026-11-30 17:10:27.495717741 -0600
++++ prod/backend.tf	2026-12-01 03:47:26.087101403 -0600
+@@ -1,7 +1,7 @@
+ terraform {
+   backend "s3" {
+     bucket       = "olaolu-aws-project-tfstate-afbd78"
+-    key          = "dev/terraform.tfstate"
++    key          = "prod/terraform.tfstate"
+     region       = "us-east-2"
+     encrypt      = true
+     use_lockfile = true
+diff -u -x .terraform -x tfplan -x '*.lock.hcl' dev/main.tf prod/main.tf
+--- dev/main.tf	2026-11-30 17:11:59.171281743 -0600
++++ prod/main.tf	2026-12-01 03:48:44.571613236 -0600
+@@ -1,7 +1,7 @@
+ module "network" {
+   source = "../../../../modules/network"
+ 
+-  name       = "olaolu-dev"
+-  cidr_block = "10.10.0.0/16"
++  name       = "olaolu-prod"
++  cidr_block = "10.20.0.0/16"
+   az_count   = 2
+ }
+\ No newline at end of file
+diff -u -x .terraform -x tfplan -x '*.lock.hcl' dev/providers.tf prod/providers.tf
+--- dev/providers.tf	2026-11-30 17:11:07.018153612 -0600
++++ prod/providers.tf	2026-12-01 03:47:49.431166263 -0600
+@@ -4,7 +4,7 @@
+   default_tags {
+     tags = {
+       Project     = "olaolu-aws-project"
+-      Environment = "dev"
++      Environment = "prod"
+       Owner       = "Olaolu-Ohiomoba"
+       ManagedBy   = "terraform"
+       Lab         = "01-foundation"

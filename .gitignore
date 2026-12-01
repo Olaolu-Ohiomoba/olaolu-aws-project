@@ -13,6 +13,7 @@ override.tf.json
 *_override.tf.json
 *.tfplan
 tfplan
+modules/**/.terraform.lock.hcl
 # Keep .terraform.lock.hcl committed: it pins provider versions.
 
 # ---- Secrets and credentials (never commit) ----
@@ -39,3 +40,4 @@ desktop.ini
 *.swp
 .vscode/
 .idea/
+

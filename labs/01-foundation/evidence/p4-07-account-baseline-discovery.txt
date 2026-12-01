@@ -1,0 +1,28 @@
+== 1. Existing CloudTrail trails ==
+== 2. EBS encryption by default ==
+{
+    "EbsEncryptionByDefault": false
+}
+== 3. S3 account-level Block Public Access ==
+
+aws: [ERROR]: An error occurred (NoSuchPublicAccessBlockConfiguration) when calling the GetPublicAccessBlock operation: The public access block configuration was not found
+== 4. Budgets ==
+-----------------------------------------------------------
+|                     DescribeBudgets                     |
++-------+-----------------------------+-------+-----------+
+| Limit |            Name             | Type  |   Unit    |
++-------+-----------------------------+-------+-----------+
+|  10.0 |  olu's-aws-project-monthly  |  COST |  MONTHLY  |
++-------+-----------------------------+-------+-----------+
+== 5. Budget alerts (thresholds) ==
+--------------------------------------------------------------------------------
+|                        DescribeNotificationsForBudget                        |
++------------------------------------------------------------------------------+
+||                                Notifications                               ||
+|+--------------------+---------------------+--------------------+------------+|
+|| ComparisonOperator |  NotificationState  | NotificationType   | Threshold  ||
+|+--------------------+---------------------+--------------------+------------+|
+||  GREATER_THAN      |  OK                 |  ACTUAL            |  100.0     ||
+||  GREATER_THAN      |  OK                 |  ACTUAL            |  85.0      ||
+||  GREATER_THAN      |  OK                 |  FORECASTED        |  100.0     ||
+|+--------------------+---------------------+--------------------+------------+|

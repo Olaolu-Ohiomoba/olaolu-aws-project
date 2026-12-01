@@ -1,0 +1,39 @@
+aws_budgets_budget.monthly: Importing... [id=XXXXXXXXXXXX:olu's-aws-project-monthly]
+aws_budgets_budget.monthly: Import complete [id=XXXXXXXXXXXX:olu's-aws-project-monthly]
+module.baseline.aws_ebs_encryption_by_default.this: Creating...
+module.baseline.aws_s3_account_public_access_block.this: Creating...
+module.baseline.aws_s3_bucket.trail: Creating...
+aws_budgets_budget.monthly: Modifying... [id=XXXXXXXXXXXX:olu's-aws-project-monthly]
+module.baseline.aws_ebs_encryption_by_default.this: Creation complete after 0s [id=terraform-WuuPhkVCej8yWAa662twLM4veR]
+module.baseline.aws_s3_account_public_access_block.this: Creation complete after 1s [id=XXXXXXXXXXXX]
+module.baseline.aws_s3_bucket.trail: Creation complete after 1s [id=olaolu-aws-project-cloudtrail-afbd78]
+module.baseline.aws_s3_bucket_public_access_block.trail: Creating...
+module.baseline.data.aws_iam_policy_document.trail: Reading...
+module.baseline.aws_s3_bucket_versioning.trail: Creating...
+module.baseline.aws_s3_bucket_ownership_controls.trail: Creating...
+module.baseline.aws_s3_bucket_server_side_encryption_configuration.trail: Creating...
+module.baseline.data.aws_iam_policy_document.trail: Read complete after 0s [id=721257482]
+module.baseline.aws_s3_bucket_public_access_block.trail: Creation complete after 0s [id=olaolu-aws-project-cloudtrail-afbd78]
+module.baseline.aws_s3_bucket_policy.trail: Creating...
+module.baseline.aws_s3_bucket_ownership_controls.trail: Creation complete after 0s [id=olaolu-aws-project-cloudtrail-afbd78]
+aws_budgets_budget.monthly: Modifications complete after 1s [id=XXXXXXXXXXXX:olu's-aws-project-monthly]
+module.baseline.aws_s3_bucket_policy.trail: Creation complete after 1s [id=olaolu-aws-project-cloudtrail-afbd78]
+module.baseline.aws_cloudtrail.this: Creating...
+module.baseline.aws_s3_bucket_server_side_encryption_configuration.trail: Creation complete after 1s [id=olaolu-aws-project-cloudtrail-afbd78]
+module.baseline.aws_cloudtrail.this: Creation complete after 0s [id=arn:aws:cloudtrail:us-east-2:XXXXXXXXXXXX:trail/olaolu-aws-project-trail]
+module.baseline.aws_s3_bucket_versioning.trail: Creation complete after 2s [id=olaolu-aws-project-cloudtrail-afbd78]
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Creating...
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Still creating... [00m11s elapsed]
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Still creating... [00m21s elapsed]
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Still creating... [00m31s elapsed]
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Still creating... [00m41s elapsed]
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Still creating... [00m52s elapsed]
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Creation complete after 58s [id=olaolu-aws-project-cloudtrail-afbd78]
+
+Apply complete! Resources: 1 imported, 10 added, 1 changed, 0 destroyed.
+
+Outputs:
+
+budget_name = "olu's-aws-project-monthly"
+trail_arn = "arn:aws:cloudtrail:us-east-2:XXXXXXXXXXXX:trail/olaolu-aws-project-trail"
+trail_bucket_name = "olaolu-aws-project-cloudtrail-afbd78"

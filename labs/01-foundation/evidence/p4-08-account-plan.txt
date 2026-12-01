@@ -1,0 +1,354 @@
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+  ~ update in-place
+ <= read (data resources)
+
+Terraform will perform the following actions:
+
+  # aws_budgets_budget.monthly will be updated in-place
+  # (imported from "XXXXXXXXXXXX:olu's-aws-project-monthly")
+  ~ resource "aws_budgets_budget" "monthly" {
+        account_id        = "XXXXXXXXXXXX"
+        arn               = "arn:aws:budgets::XXXXXXXXXXXX:budget/olu's-aws-project-monthly"
+        billing_view_arn  = "arn:aws:billing::XXXXXXXXXXXX:billingview/primary"
+        budget_type       = "COST"
+        id                = "XXXXXXXXXXXX:olu's-aws-project-monthly"
+        limit_amount      = "10.0"
+        limit_unit        = "USD"
+        metrics           = [
+            "UnblendedCost",
+        ]
+        name              = "olu's-aws-project-monthly"
+        name_prefix       = null
+        tags              = {}
+      ~ tags_all          = {
+          + "Environment" = "shared"
+          + "Lab"         = "01-foundation"
+          + "ManagedBy"   = "terraform"
+          + "Owner"       = "Olaolu-Ohiomoba"
+          + "Project"     = "olaolu-aws-project"
+        }
+        time_period_end   = "2087-06-15_00:00"
+        time_period_start = "2026-11-01_00:00"
+        time_unit         = "MONTHLY"
+
+        filter_expression {
+            not {
+                dimensions {
+                    key           = "RECORD_TYPE"
+                    match_options = []
+                    values        = [
+                        "Credit",
+                        "Refund",
+                    ]
+                }
+            }
+        }
+
+        notification {
+            comparison_operator        = "GREATER_THAN"
+            notification_type          = "ACTUAL"
+            subscriber_email_addresses = [
+                "REDACTED@example.com",
+            ]
+            subscriber_sns_topic_arns  = []
+            threshold                  = 100
+            threshold_type             = "PERCENTAGE"
+        }
+        notification {
+            comparison_operator        = "GREATER_THAN"
+            notification_type          = "ACTUAL"
+            subscriber_email_addresses = [
+                "REDACTED@example.com",
+            ]
+            subscriber_sns_topic_arns  = []
+            threshold                  = 85
+            threshold_type             = "PERCENTAGE"
+        }
+        notification {
+            comparison_operator        = "GREATER_THAN"
+            notification_type          = "FORECASTED"
+            subscriber_email_addresses = [
+                "REDACTED@example.com",
+            ]
+            subscriber_sns_topic_arns  = []
+            threshold                  = 100
+            threshold_type             = "PERCENTAGE"
+        }
+    }
+
+  # module.baseline.data.aws_iam_policy_document.trail will be read during apply
+  # (config refers to values not yet known)
+ <= data "aws_iam_policy_document" "trail" {
+      + id            = (known after apply)
+      + json          = (known after apply)
+      + minified_json = (known after apply)
+
+      + statement {
+          + actions   = [
+              + "s3:GetBucketAcl",
+            ]
+          + effect    = "Allow"
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "AWSCloudTrailAclCheck"
+
+          + condition {
+              + test     = "StringEquals"
+              + values   = [
+                  + "arn:aws:cloudtrail:us-east-2:XXXXXXXXXXXX:trail/olaolu-aws-project-trail",
+                ]
+              + variable = "aws:SourceArn"
+            }
+
+          + principals {
+              + identifiers = [
+                  + "cloudtrail.amazonaws.com",
+                ]
+              + type        = "Service"
+            }
+        }
+      + statement {
+          + actions   = [
+              + "s3:PutObject",
+            ]
+          + effect    = "Allow"
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "AWSCloudTrailWrite"
+
+          + condition {
+              + test     = "StringEquals"
+              + values   = [
+                  + "arn:aws:cloudtrail:us-east-2:XXXXXXXXXXXX:trail/olaolu-aws-project-trail",
+                ]
+              + variable = "aws:SourceArn"
+            }
+          + condition {
+              + test     = "StringEquals"
+              + values   = [
+                  + "bucket-owner-full-control",
+                ]
+              + variable = "s3:x-amz-acl"
+            }
+
+          + principals {
+              + identifiers = [
+                  + "cloudtrail.amazonaws.com",
+                ]
+              + type        = "Service"
+            }
+        }
+      + statement {
+          + actions   = [
+              + "s3:*",
+            ]
+          + effect    = "Deny"
+          + resources = [
+              + (known after apply),
+              + (known after apply),
+            ]
+          + sid       = "DenyInsecureTransport"
+
+          + condition {
+              + test     = "Bool"
+              + values   = [
+                  + "false",
+                ]
+              + variable = "aws:SecureTransport"
+            }
+
+          + principals {
+              + identifiers = [
+                  + "*",
+                ]
+              + type        = "*"
+            }
+        }
+    }
+
+  # module.baseline.aws_cloudtrail.this will be created
+  + resource "aws_cloudtrail" "this" {
+      + arn                           = (known after apply)
+      + enable_log_file_validation    = true
+      + enable_logging                = true
+      + home_region                   = (known after apply)
+      + id                            = (known after apply)
+      + include_global_service_events = true
+      + is_multi_region_trail         = false
+      + is_organization_trail         = false
+      + name                          = "olaolu-aws-project-trail"
+      + recursive_logging             = (known after apply)
+      + region                        = "us-east-2"
+      + s3_bucket_name                = (known after apply)
+      + sns_topic_arn                 = (known after apply)
+      + tags_all                      = {
+          + "Environment" = "shared"
+          + "Lab"         = "01-foundation"
+          + "ManagedBy"   = "terraform"
+          + "Owner"       = "Olaolu-Ohiomoba"
+          + "Project"     = "olaolu-aws-project"
+        }
+    }
+
+  # module.baseline.aws_ebs_encryption_by_default.this will be created
+  + resource "aws_ebs_encryption_by_default" "this" {
+      + enabled = true
+      + id      = (known after apply)
+      + region  = "us-east-2"
+    }
+
+  # module.baseline.aws_s3_account_public_access_block.this will be created
+  + resource "aws_s3_account_public_access_block" "this" {
+      + account_id              = (known after apply)
+      + block_public_acls       = true
+      + block_public_policy     = true
+      + id                      = (known after apply)
+      + ignore_public_acls      = true
+      + restrict_public_buckets = true
+    }
+
+  # module.baseline.aws_s3_bucket.trail will be created
+  + resource "aws_s3_bucket" "trail" {
+      + acceleration_status         = (known after apply)
+      + acl                         = (known after apply)
+      + arn                         = (known after apply)
+      + bucket                      = "olaolu-aws-project-cloudtrail-afbd78"
+      + bucket_domain_name          = (known after apply)
+      + bucket_namespace            = (known after apply)
+      + bucket_prefix               = (known after apply)
+      + bucket_region               = (known after apply)
+      + bucket_regional_domain_name = (known after apply)
+      + force_destroy               = false
+      + hosted_zone_id              = (known after apply)
+      + id                          = (known after apply)
+      + object_lock_enabled         = (known after apply)
+      + policy                      = (known after apply)
+      + region                      = "us-east-2"
+      + request_payer               = (known after apply)
+      + tags_all                    = {
+          + "Environment" = "shared"
+          + "Lab"         = "01-foundation"
+          + "ManagedBy"   = "terraform"
+          + "Owner"       = "Olaolu-Ohiomoba"
+          + "Project"     = "olaolu-aws-project"
+        }
+      + website_domain              = (known after apply)
+      + website_endpoint            = (known after apply)
+
+      + cors_rule (known after apply)
+
+      + grant (known after apply)
+
+      + lifecycle_rule (known after apply)
+
+      + logging (known after apply)
+
+      + object_lock_configuration (known after apply)
+
+      + replication_configuration (known after apply)
+
+      + server_side_encryption_configuration (known after apply)
+
+      + versioning (known after apply)
+
+      + website (known after apply)
+    }
+
+  # module.baseline.aws_s3_bucket_lifecycle_configuration.trail will be created
+  + resource "aws_s3_bucket_lifecycle_configuration" "trail" {
+      + bucket                                 = (known after apply)
+      + expected_bucket_owner                  = (known after apply)
+      + id                                     = (known after apply)
+      + region                                 = "us-east-2"
+      + transition_default_minimum_object_size = "all_storage_classes_128K"
+
+      + rule {
+          + id     = "expire-audit-logs"
+          + status = "Enabled"
+            # (1 unchanged attribute hidden)
+
+          + expiration {
+              + days                         = 365
+              + expired_object_delete_marker = false
+            }
+
+          + filter {
+                # (1 unchanged attribute hidden)
+            }
+
+          + noncurrent_version_expiration {
+              + noncurrent_days = 30
+            }
+        }
+    }
+
+  # module.baseline.aws_s3_bucket_ownership_controls.trail will be created
+  + resource "aws_s3_bucket_ownership_controls" "trail" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + region = "us-east-2"
+
+      + rule {
+          + object_ownership = "BucketOwnerEnforced"
+        }
+    }
+
+  # module.baseline.aws_s3_bucket_policy.trail will be created
+  + resource "aws_s3_bucket_policy" "trail" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + policy = (known after apply)
+      + region = "us-east-2"
+    }
+
+  # module.baseline.aws_s3_bucket_public_access_block.trail will be created
+  + resource "aws_s3_bucket_public_access_block" "trail" {
+      + block_public_acls       = true
+      + block_public_policy     = true
+      + bucket                  = (known after apply)
+      + id                      = (known after apply)
+      + ignore_public_acls      = true
+      + region                  = "us-east-2"
+      + restrict_public_buckets = true
+    }
+
+  # module.baseline.aws_s3_bucket_server_side_encryption_configuration.trail will be created
+  + resource "aws_s3_bucket_server_side_encryption_configuration" "trail" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + region = "us-east-2"
+
+      + rule {
+          + blocked_encryption_types = (known after apply)
+          + bucket_key_enabled       = (known after apply)
+
+          + apply_server_side_encryption_by_default {
+              + kms_master_key_id = (known after apply)
+              + sse_algorithm     = "AES256"
+            }
+        }
+    }
+
+  # module.baseline.aws_s3_bucket_versioning.trail will be created
+  + resource "aws_s3_bucket_versioning" "trail" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + region = "us-east-2"
+
+      + versioning_configuration {
+          + mfa_delete = (known after apply)
+          + status     = "Enabled"
+        }
+    }
+
+Plan: 1 to import, 10 to add, 1 to change, 0 to destroy.
+
+Changes to Outputs:
+  + budget_name       = "olu's-aws-project-monthly"
+  + trail_arn         = (known after apply)
+  + trail_bucket_name = "olaolu-aws-project-cloudtrail-afbd78"

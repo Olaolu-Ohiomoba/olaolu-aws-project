@@ -1,0 +1,44 @@
+module.network.aws_vpc.this: Creating...
+module.network.aws_vpc.this: Creation complete after 3s [id=vpc-0a31f77e5e278fa19]
+module.network.aws_internet_gateway.this: Creating...
+module.network.aws_route_table.private: Creating...
+module.network.aws_default_security_group.this: Creating...
+module.network.aws_subnet.public[0]: Creating...
+module.network.aws_subnet.private[0]: Creating...
+module.network.aws_subnet.public[1]: Creating...
+module.network.aws_subnet.private[1]: Creating...
+module.network.aws_internet_gateway.this: Creation complete after 1s [id=igw-00892a7cba5d65647]
+module.network.aws_route_table.public: Creating...
+module.network.aws_route_table.private: Creation complete after 1s [id=rtb-0de36ac1e0993567d]
+module.network.aws_subnet.public[1]: Creation complete after 1s [id=subnet-0785f953844d963fc]
+module.network.aws_subnet.public[0]: Creation complete after 1s [id=subnet-0c9ff8156c849724a]
+module.network.aws_subnet.private[0]: Creation complete after 1s [id=subnet-003950eed9a6b963f]
+module.network.aws_subnet.private[1]: Creation complete after 1s [id=subnet-099e241debf100200]
+module.network.aws_route_table_association.private[0]: Creating...
+module.network.aws_route_table_association.private[1]: Creating...
+module.network.aws_route_table_association.private[1]: Creation complete after 0s [id=rtbassoc-0ff467ca9f03af700]
+module.network.aws_route_table_association.private[0]: Creation complete after 1s [id=rtbassoc-0c1420f483e4eafbc]
+module.network.aws_route_table.public: Creation complete after 1s [id=rtb-0c302524f8110a68b]
+module.network.aws_route_table_association.public[1]: Creating...
+module.network.aws_route_table_association.public[0]: Creating...
+module.network.aws_route_table_association.public[0]: Creation complete after 0s [id=rtbassoc-09c9c9267e9d6f2cc]
+module.network.aws_route_table_association.public[1]: Creation complete after 0s [id=rtbassoc-0ae8410fcf3272487]
+module.network.aws_default_security_group.this: Creation complete after 2s [id=sg-089196d470106436d]
+
+Apply complete! Resources: 13 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+availability_zones = tolist([
+  "us-east-2a",
+  "us-east-2b",
+])
+private_subnet_ids = [
+  "subnet-003950eed9a6b963f",
+  "subnet-099e241debf100200",
+]
+public_subnet_ids = [
+  "subnet-0c9ff8156c849724a",
+  "subnet-0785f953844d963fc",
+]
+vpc_id = "vpc-0a31f77e5e278fa19"

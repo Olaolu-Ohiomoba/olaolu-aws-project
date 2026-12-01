@@ -1,0 +1,84 @@
+== 1. VPC: range and tags (expect 10.10.0.0/16, Environment=dev) ==
+{
+    "CIDR": "10.10.0.0/16",
+    "Tags": [
+        {
+            "Key": "Project",
+            "Value": "olaolu-aws-project"
+        },
+        {
+            "Key": "Lab",
+            "Value": "01-foundation"
+        },
+        {
+            "Key": "ManagedBy",
+            "Value": "terraform"
+        },
+        {
+            "Key": "Environment",
+            "Value": "dev"
+        },
+        {
+            "Key": "Name",
+            "Value": "olaolu-dev-vpc"
+        },
+        {
+            "Key": "Owner",
+            "Value": "Olaolu-Ohiomoba"
+        }
+    ]
+}
+== 2. Subnets: AZ, range, auto public IP (expect 2 public + 2 private, all MapPublicIp=false) ==
+-----------------------------------------------------------
+|                     DescribeSubnets                     |
++------------+-----------------+---------------+----------+
+|     AZ     |      CIDR       |  MapPublicIp  |  Tier    |
++------------+-----------------+---------------+----------+
+|  us-east-2a|  10.10.0.0/24   |  False        |  public  |
+|  us-east-2b|  10.10.1.0/24   |  False        |  public  |
+|  us-east-2a|  10.10.10.0/24  |  False        |  private |
+|  us-east-2b|  10.10.11.0/24  |  False        |  private |
++------------+-----------------+---------------+----------+
+== 3. Route tables (expect: public has 0.0.0.0/0 -> igw; private has ONLY local) ==
+[
+    {
+        "Name": "olaolu-dev-private-rt",
+        "Routes": [
+            [
+                "10.10.0.0/16",
+                "local"
+            ]
+        ]
+    },
+    {
+        "Name": "olaolu-dev-public-rt",
+        "Routes": [
+            [
+                "10.10.0.0/16",
+                "local"
+            ],
+            [
+                "0.0.0.0/0",
+                "igw-00892a7cba5d65647"
+            ]
+        ]
+    },
+    {
+        "Name": null,
+        "Routes": [
+            [
+                "10.10.0.0/16",
+                "local"
+            ]
+        ]
+    }
+]
+== 4. Default security group rules (expect both lists empty) ==
+{
+    "Inbound": [],
+    "Outbound": []
+}
+== 5. Plan against reality (expect: No changes) ==
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.

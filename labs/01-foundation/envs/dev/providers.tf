@@ -1,0 +1,13 @@
+provider "aws" {
+  region = var.region
+
+  default_tags {
+    tags = {
+      Project     = "olaolu-aws-project"
+      Environment = "dev"
+      Owner       = "Olaolu-Ohiomoba"
+      ManagedBy   = "terraform"
+      Lab         = "01-foundation"
+    }
+  }
+}

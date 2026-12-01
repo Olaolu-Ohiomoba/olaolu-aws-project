@@ -1,0 +1,74 @@
+== 1. Trail settings (expect LogFileValidation true, MultiRegion false) ==
+---------------------------------------------------------------
+|                       DescribeTrails                        |
++--------------------+----------------------------------------+
+|  Bucket            |  olaolu-aws-project-cloudtrail-afbd78  |
+|  GlobalEvents      |  True                                  |
+|  LogFileValidation |  True                                  |
+|  MultiRegion       |  False                                 |
+|  Name              |  olaolu-aws-project-trail              |
++--------------------+----------------------------------------+
+== 2. Trail is logging (expect IsLogging true) ==
+--------------------------------------------------------------------------
+|                             GetTrailStatus                             |
++-----------+------------------------------------+-----------------------+
+| IsLogging |          LatestDelivery            |  LatestDeliveryError  |
++-----------+------------------------------------+-----------------------+
+|  True     |  2026-12-01T10:31:59.169000-06:00  |  None                 |
++-----------+------------------------------------+-----------------------+
+== 3. First log files delivered (may be empty if under ~15 min) ==
+2026-12-01 09:41:56          0 AWSLogs/XXXXXXXXXXXX/CloudTrail-Digest/
+2026-12-01 10:07:27        350 AWSLogs/XXXXXXXXXXXX/CloudTrail-Digest/us-east-2/2026/12/01/XXXXXXXXXXXX_CloudTrail-Digest_us-east-2_olaolu-aws-project-trail_us-east-2_20261201T154155Z.json.gz
+2026-12-01 09:41:56          0 AWSLogs/XXXXXXXXXXXX/CloudTrail/
+2026-12-01 09:46:58       2107 AWSLogs/XXXXXXXXXXXX/CloudTrail/us-east-2/2026/12/01/XXXXXXXXXXXX_CloudTrail_us-east-2_20261201T1550Z_14ZEGYpDMPxgB5b3.json.gz
+2026-12-01 09:46:39       2310 AWSLogs/XXXXXXXXXXXX/CloudTrail/us-east-2/2026/12/01/XXXXXXXXXXXX_CloudTrail_us-east-2_20261201T1550Z_VKDsqnXTI83hHljS.json.gz
+
+aws: [ERROR]: [Errno 32] Broken pipe
+Exception ignored while flushing sys.stdout:
+BrokenPipeError: [Errno 32] Broken pipe
+== 4. EBS encryption by default (expect true) ==
+{
+    "EbsEncryptionByDefault": true
+}
+== 5. S3 account-level Block Public Access (expect all four true) ==
+{
+    "PublicAccessBlockConfiguration": {
+        "BlockPublicAcls": true,
+        "IgnorePublicAcls": true,
+        "BlockPublicPolicy": true,
+        "RestrictPublicBuckets": true
+    }
+}
+== 6. Budget still filters out credits and refunds (expect RECORD_TYPE Credit, Refund) ==
+{
+    "Limit": "10.0",
+    "Filter": {
+        "Not": {
+            "Dimensions": {
+                "Key": "RECORD_TYPE",
+                "Values": [
+                    "Credit",
+                    "Refund"
+                ]
+            }
+        }
+    }
+}
+== 7. Budget tags (expect the five project tags) ==
+-----------------------------------------
+|          ListTagsForResource          |
++---------------------------------------+
+||            ResourceTags             ||
+|+--------------+----------------------+|
+||      Key     |        Value         ||
+|+--------------+----------------------+|
+||  Project     |  olaolu-aws-project  ||
+||  Environment |  shared              ||
+||  Owner       |  Olaolu-Ohiomoba     ||
+||  ManagedBy   |  terraform           ||
+||  Lab         |  01-foundation       ||
+|+--------------+----------------------+|
+== 8. Plan against reality (expect: No changes) ==
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.
