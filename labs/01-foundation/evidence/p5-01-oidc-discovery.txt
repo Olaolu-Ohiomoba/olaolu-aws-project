@@ -1,0 +1,15 @@
+== 1. Who am I (role type) ==
+arn:aws:sts::XXXXXXXXXXXX:assumed-role/AccountFullAccessRole/44d824a8-3031-701d-5168-cda575e77694
+== 2. Existing OIDC providers (expect empty) ==
+----------------------------
+|ListOpenIDConnectProviders|
++--------------------------+
+== 3. Existing GitHub-related roles (expect none) ==
+== 4. IAM quotas and counts ==
+----------------------------------------------------------
+|                    GetAccountSummary                   |
++--------------------+-----------+--------+--------------+
+|  IdentityProviders | Policies  | Roles  | RolesQuota   |
++--------------------+-----------+--------+--------------+
+|  0                 |  0        |  11    |  1000        |
++--------------------+-----------+--------+--------------+

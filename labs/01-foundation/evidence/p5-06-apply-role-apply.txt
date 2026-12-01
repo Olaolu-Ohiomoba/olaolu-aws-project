@@ -1,0 +1,14 @@
+module.github_oidc.aws_iam_role.this["olaolu-gha-apply"]: Creating...
+module.github_oidc.aws_iam_role.this["olaolu-gha-apply"]: Creation complete after 0s [id=olaolu-gha-apply]
+module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-apply"]: Creating...
+module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-apply"]: Creation complete after 1s [id=olaolu-gha-apply:olaolu-gha-apply-inline]
+
+Apply complete! Resources: 2 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+provider_arn = "arn:aws:iam::XXXXXXXXXXXX:oidc-provider/token.actions.githubusercontent.com"
+role_arns = {
+  "olaolu-gha-apply" = "arn:aws:iam::XXXXXXXXXXXX:role/olaolu-gha-apply"
+  "olaolu-gha-plan" = "arn:aws:iam::XXXXXXXXXXXX:role/olaolu-gha-plan"
+}

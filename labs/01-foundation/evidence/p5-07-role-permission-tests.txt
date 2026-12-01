@@ -1,0 +1,17 @@
+Test | Expected | Actual
+1. apply: ec2:CreateVpc in us-east-2 | allowed | allowed
+2. apply: ec2:CreateVpc in us-west-2 | implicitDeny | explicitDeny
+3. apply: ec2:RunInstances (launch a server) | implicitDeny | implicitDeny
+4. apply: iam:CreateRole (escalate itself) | implicitDeny | implicitDeny
+5. apply: cloudtrail:StopLogging | implicitDeny | implicitDeny
+6. apply: write dev state | allowed | allowed
+7. apply: write account state | implicitDeny | implicitDeny
+8. apply: write ci-identity state | implicitDeny | implicitDeny
+9. plan: ec2:CreateVpc | implicitDeny | implicitDeny
+10. plan: write dev state | implicitDeny | implicitDeny
+11. plan: write dev lock file | allowed | allowed
+
+== Plan against reality (expect No changes) ==
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.
