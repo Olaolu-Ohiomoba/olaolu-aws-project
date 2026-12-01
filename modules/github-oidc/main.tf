@@ -1,3 +1,13 @@
+locals {
+  owner = split("/", var.github_repository)[0]
+  repo  = split("/", var.github_repository)[1]
+
+  # Immutable format when IDs are given (repos created or renamed after mid-2026); classic format otherwise.
+  sub_prefix = (var.github_owner_id == null
+    ? "repo:${var.github_repository}"
+  : "repo:${local.owner}@${var.github_owner_id}/${local.repo}@${var.github_repository_id}")
+}
+
 # Trust tokens signed by GitHub Actions, issued for AWS STS.
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://token.actions.githubusercontent.com"
@@ -27,7 +37,7 @@ data "aws_iam_policy_document" "trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = [for s in each.value.subjects : "repo:${var.github_repository}:${s}"]
+      values   = [for s in each.value.subjects : "${local.sub_prefix}:${s}"]
     }
   }
 }

@@ -69,8 +69,10 @@ data "aws_iam_policy_document" "apply_permissions" {
 }
 
 module "github_oidc" {
-  source            = "../../../modules/github-oidc"
-  github_repository = "Olaolu-Ohiomoba/olaolu-aws-project"
+  source               = "../../../modules/github-oidc"
+  github_repository    = "Olaolu-Ohiomoba/olaolu-aws-project"
+  github_owner_id      = 363023321
+  github_repository_id = 1477762107
 
   roles = {
     "olaolu-gha-plan" = {

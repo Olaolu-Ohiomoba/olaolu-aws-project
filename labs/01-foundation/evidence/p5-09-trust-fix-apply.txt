@@ -1,0 +1,24 @@
+module.github_oidc.aws_iam_role.this["olaolu-gha-apply"]: Modifying... [id=olaolu-gha-apply]
+module.github_oidc.aws_iam_role.this["olaolu-gha-plan"]: Modifying... [id=olaolu-gha-plan]
+module.github_oidc.aws_iam_role.this["olaolu-gha-apply"]: Modifications complete after 1s [id=olaolu-gha-apply]
+module.github_oidc.aws_iam_role.this["olaolu-gha-plan"]: Modifications complete after 1s [id=olaolu-gha-plan]
+
+Apply complete! Resources: 0 added, 2 changed, 0 destroyed.
+
+Outputs:
+
+provider_arn = "arn:aws:iam::XXXXXXXXXXXX:oidc-provider/token.actions.githubusercontent.com"
+role_arns = {
+  "olaolu-gha-apply" = "arn:aws:iam::XXXXXXXXXXXX:role/olaolu-gha-apply"
+  "olaolu-gha-plan" = "arn:aws:iam::XXXXXXXXXXXX:role/olaolu-gha-plan"
+}
+== olaolu-gha-plan trust sub ==
+"repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:pull_request"
+== olaolu-gha-apply trust sub ==
+[
+    "repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:environment:dev",
+    "repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:environment:prod"
+]
+== plan (expect No changes) ==
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.
