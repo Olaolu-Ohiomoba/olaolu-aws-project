@@ -1,0 +1,56 @@
+== 1. OIDC provider (expect GitHub URL, client sts.amazonaws.com) ==
+{
+    "Url": "token.actions.githubusercontent.com",
+    "ClientIDs": [
+        "sts.amazonaws.com"
+    ]
+}
+== 2. Trust policy (expect exact sub and aud, no wildcard) ==
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "GitHubActionsOIDC",
+            "Effect": "Allow",
+            "Principal": {
+                "Federated": "arn:aws:iam::XXXXXXXXXXXX:oidc-provider/token.actions.githubusercontent.com"
+            },
+            "Action": "sts:AssumeRoleWithWebIdentity",
+            "Condition": {
+                "StringEquals": {
+                    "token.actions.githubusercontent.com:sub": "repo:Olaolu-Ohiomoba/olaolu-aws-project:pull_request",
+                    "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
+                }
+            }
+        }
+    ]
+}
+== 3. Managed policies (expect ReadOnlyAccess only) ==
+----------------------------------------------------------------
+|                   ListAttachedRolePolicies                   |
++--------------------------------------------------------------+
+||                      AttachedPolicies                      ||
+|+-----------------------------------------+------------------+|
+||                PolicyArn                |   PolicyName     ||
+|+-----------------------------------------+------------------+|
+||  arn:aws:iam::aws:policy/ReadOnlyAccess |  ReadOnlyAccess  ||
+|+-----------------------------------------+------------------+|
+== 4. Inline policy (expect only .tflock put/delete) ==
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Action": [
+                "s3:PutObject",
+                "s3:DeleteObject"
+            ],
+            "Effect": "Allow",
+            "Resource": "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/*.tflock",
+            "Sid": "TerraformStateLockOnly"
+        }
+    ]
+}
+== 5. Plan against reality (expect No changes) ==
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.

@@ -1,0 +1,174 @@
+data.aws_iam_policy_document.plan_state_lock: Reading...
+module.github_oidc.aws_iam_openid_connect_provider.github: Refreshing state... [id=arn:aws:iam::XXXXXXXXXXXX:oidc-provider/token.actions.githubusercontent.com]
+data.aws_iam_policy_document.apply_permissions: Reading...
+data.aws_iam_policy_document.plan_state_lock: Read complete after 0s [id=2732638161]
+data.aws_iam_policy_document.apply_permissions: Read complete after 0s [id=3448044839]
+module.github_oidc.data.aws_iam_policy_document.trust["olaolu-gha-plan"]: Reading...
+module.github_oidc.data.aws_iam_policy_document.trust["olaolu-gha-apply"]: Reading...
+module.github_oidc.data.aws_iam_policy_document.trust["olaolu-gha-apply"]: Read complete after 0s [id=365413612]
+module.github_oidc.data.aws_iam_policy_document.trust["olaolu-gha-plan"]: Read complete after 0s [id=4053568077]
+module.github_oidc.aws_iam_role.this["olaolu-gha-plan"]: Refreshing state... [id=olaolu-gha-plan]
+module.github_oidc.aws_iam_role_policy_attachment.managed["olaolu-gha-plan|arn:aws:iam::aws:policy/ReadOnlyAccess"]: Refreshing state... [id=olaolu-gha-plan/arn:aws:iam::aws:policy/ReadOnlyAccess]
+module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-plan"]: Refreshing state... [id=olaolu-gha-plan:olaolu-gha-plan-inline]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # module.github_oidc.aws_iam_role.this["olaolu-gha-apply"] will be created
+  + resource "aws_iam_role" "this" {
+      + arn                   = (known after apply)
+      + assume_role_policy    = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "sts:AssumeRoleWithWebIdentity"
+                      + Condition = {
+                          + StringEquals = {
+                              + "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+                              + "token.actions.githubusercontent.com:sub" = [
+                                  + "repo:Olaolu-Ohiomoba/olaolu-aws-project:environment:dev",
+                                  + "repo:Olaolu-Ohiomoba/olaolu-aws-project:environment:prod",
+                                ]
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + Federated = "arn:aws:iam::XXXXXXXXXXXX:oidc-provider/token.actions.githubusercontent.com"
+                        }
+                      + Sid       = "GitHubActionsOIDC"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + create_date           = (known after apply)
+      + description           = "GitHub Actions: terraform apply for dev/prod networks from approved environments"
+      + force_detach_policies = false
+      + id                    = (known after apply)
+      + managed_policy_arns   = (known after apply)
+      + max_session_duration  = 3600
+      + name                  = "olaolu-gha-apply"
+      + name_prefix           = (known after apply)
+      + path                  = "/"
+      + tags_all              = {
+          + "Environment" = "shared"
+          + "Lab"         = "01-foundation"
+          + "ManagedBy"   = "terraform"
+          + "Owner"       = "Olaolu-Ohiomoba"
+          + "Project"     = "olaolu-aws-project"
+        }
+      + unique_id             = (known after apply)
+
+      + inline_policy (known after apply)
+    }
+
+  # module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-apply"] will be created
+  + resource "aws_iam_role_policy" "inline" {
+      + id          = (known after apply)
+      + name        = "olaolu-gha-apply-inline"
+      + name_prefix = (known after apply)
+      + policy      = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = [
+                          + "ec2:RevokeSecurityGroupIngress",
+                          + "ec2:RevokeSecurityGroupEgress",
+                          + "ec2:ReplaceRouteTableAssociation",
+                          + "ec2:ReplaceRoute",
+                          + "ec2:ModifyVpcAttribute",
+                          + "ec2:ModifySubnetAttribute",
+                          + "ec2:DisassociateRouteTable",
+                          + "ec2:DetachInternetGateway",
+                          + "ec2:DeleteVpc",
+                          + "ec2:DeleteTags",
+                          + "ec2:DeleteSubnet",
+                          + "ec2:DeleteRouteTable",
+                          + "ec2:DeleteRoute",
+                          + "ec2:DeleteInternetGateway",
+                          + "ec2:CreateVpc",
+                          + "ec2:CreateTags",
+                          + "ec2:CreateSubnet",
+                          + "ec2:CreateRouteTable",
+                          + "ec2:CreateRoute",
+                          + "ec2:CreateInternetGateway",
+                          + "ec2:AuthorizeSecurityGroupIngress",
+                          + "ec2:AuthorizeSecurityGroupEgress",
+                          + "ec2:AttachInternetGateway",
+                          + "ec2:AssociateRouteTable",
+                        ]
+                      + Condition = {
+                          + StringEquals = {
+                              + "aws:RequestedRegion" = "us-east-2"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Resource  = "*"
+                      + Sid       = "ManageVpcNetworking"
+                    },
+                  + {
+                      + Action    = "ec2:Describe*"
+                      + Condition = {
+                          + StringEquals = {
+                              + "aws:RequestedRegion" = "us-east-2"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Resource  = "*"
+                      + Sid       = "ReadEc2"
+                    },
+                  + {
+                      + Action   = "s3:ListBucket"
+                      + Effect   = "Allow"
+                      + Resource = "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78"
+                      + Sid      = "ListStateBucket"
+                    },
+                  + {
+                      + Action   = [
+                          + "s3:PutObject",
+                          + "s3:GetObject",
+                        ]
+                      + Effect   = "Allow"
+                      + Resource = [
+                          + "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/prod/terraform.tfstate",
+                          + "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/dev/terraform.tfstate",
+                        ]
+                      + Sid      = "ReadWritePipelineState"
+                    },
+                  + {
+                      + Action   = [
+                          + "s3:PutObject",
+                          + "s3:GetObject",
+                          + "s3:DeleteObject",
+                        ]
+                      + Effect   = "Allow"
+                      + Resource = [
+                          + "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/prod/terraform.tfstate.tflock",
+                          + "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/dev/terraform.tfstate.tflock",
+                        ]
+                      + Sid      = "PipelineStateLocks"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + role        = (known after apply)
+    }
+
+Plan: 2 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  ~ role_arns    = {
+      + olaolu-gha-apply = (known after apply)
+        # (1 unchanged attribute hidden)
+    }
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to: tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "tfplan"

@@ -1,0 +1,19 @@
+module.github_oidc.aws_iam_openid_connect_provider.github: Creating...
+module.github_oidc.aws_iam_openid_connect_provider.github: Creation complete after 0s [id=arn:aws:iam::XXXXXXXXXXXX:oidc-provider/token.actions.githubusercontent.com]
+module.github_oidc.data.aws_iam_policy_document.trust["olaolu-gha-plan"]: Reading...
+module.github_oidc.data.aws_iam_policy_document.trust["olaolu-gha-plan"]: Read complete after 0s [id=4053568077]
+module.github_oidc.aws_iam_role.this["olaolu-gha-plan"]: Creating...
+module.github_oidc.aws_iam_role.this["olaolu-gha-plan"]: Creation complete after 1s [id=olaolu-gha-plan]
+module.github_oidc.aws_iam_role_policy_attachment.managed["olaolu-gha-plan|arn:aws:iam::aws:policy/ReadOnlyAccess"]: Creating...
+module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-plan"]: Creating...
+module.github_oidc.aws_iam_role_policy_attachment.managed["olaolu-gha-plan|arn:aws:iam::aws:policy/ReadOnlyAccess"]: Creation complete after 0s [id=olaolu-gha-plan/arn:aws:iam::aws:policy/ReadOnlyAccess]
+module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-plan"]: Creation complete after 0s [id=olaolu-gha-plan:olaolu-gha-plan-inline]
+
+Apply complete! Resources: 4 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+provider_arn = "arn:aws:iam::XXXXXXXXXXXX:oidc-provider/token.actions.githubusercontent.com"
+role_arns = {
+  "olaolu-gha-plan" = "arn:aws:iam::XXXXXXXXXXXX:role/olaolu-gha-plan"
+}

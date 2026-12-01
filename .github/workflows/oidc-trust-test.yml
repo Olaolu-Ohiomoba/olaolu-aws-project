@@ -1,0 +1,66 @@
+name: OIDC trust test
+
+# Proves the AWS role trust policies from GitHub's side:
+#   pull_request run -> plan role ALLOWED, apply role DENIED
+#   branch push run  -> plan role DENIED,  apply role DENIED
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ["phase5-*"]
+
+permissions:
+  id-token: write   # lets this workflow request a GitHub OIDC token
+  contents: read
+
+jobs:
+  trust-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Show this run's OIDC subject (sub) claim
+        run: |
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          python3 -c "import sys,json,base64; p=sys.argv[1].split('.')[1]; p+='='*(-len(p)%4); print('sub =', json.loads(base64.urlsafe_b64decode(p))['sub'])" "$TOKEN"
+
+      - name: Assume plan role
+        id: plan
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v6.2.3
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/olaolu-gha-plan
+          aws-region: us-east-2
+          retry-max-attempts: 1
+
+      - name: Who am I (only if the plan role worked)
+        if: steps.plan.outcome == 'success'
+        run: aws sts get-caller-identity --query Arn --output text
+
+      - name: Assume apply role (no environment, so it must be denied)
+        id: apply
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@v6.2.3
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/olaolu-gha-apply
+          aws-region: us-east-2
+          unset-current-credentials: true
+          retry-max-attempts: 1
+
+      - name: Check results
+        env:
+          EVENT: ${{ github.event_name }}
+          PLAN: ${{ steps.plan.outcome }}
+          APPLY: ${{ steps.apply.outcome }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then EXP_PLAN=success; else EXP_PLAN=failure; fi
+          EXP_APPLY=failure
+          {
+            echo "### OIDC trust test ($EVENT)"
+            echo "| Role | Expected | Actual |"
+            echo "|---|---|---|"
+            echo "| olaolu-gha-plan | $EXP_PLAN | $PLAN |"
+            echo "| olaolu-gha-apply | $EXP_APPLY | $APPLY |"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$PLAN" = "$EXP_PLAN" ] && [ "$APPLY" = "$EXP_APPLY" ] || { echo "MISMATCH"; exit 1; }
+          echo "PASS"
+
+          

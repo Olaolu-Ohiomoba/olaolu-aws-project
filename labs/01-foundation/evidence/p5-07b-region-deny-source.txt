@@ -1,0 +1,9 @@
+== 1. Who denied us-west-2? (matched statements and their policy type) ==
+{
+    "Decision": "explicitDeny",
+    "MatchedStatements": [],
+    "AllowedByOrganizations": false,
+    "AllowedByBoundary": null
+}
+== 2. Does our role have a permissions boundary? (expect None) ==
+None

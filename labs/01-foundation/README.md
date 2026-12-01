@@ -1,6 +1,6 @@
 # Lab 1: Terraform Foundation and Keyless CI/CD
 
-> **Status: in progress.** Phases 1–4 complete: account security, workstation setup, Terraform remote state in S3, and reusable modules deploying dev and prod networks plus an account-wide security baseline. Next: a keyless GitHub Actions pipeline (OIDC) and drift detection.
+> **Status: in progress.** Phases 1–5 complete: account security, workstation setup, Terraform remote state in S3, reusable modules deploying dev and prod networks plus an account-wide security baseline, and keyless CI identity (GitHub OIDC with least-privilege plan and apply roles). Next: the GitHub Actions pipelines, then drift detection and failure drills.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
@@ -14,6 +14,8 @@
   - One network module deployed **two environments** (dev, prod); the only differences between them are **4 reviewed input lines**.
   - Account baseline in code: CloudTrail with log file validation, EBS encryption by default, account-wide S3 Block Public Access, and the console-built budget **imported** without changing its settings (**1 imported, 10 added, 1 changed (tags only), 0 destroyed**).
   - All three environments (account, dev, prod) plan as **no changes** against AWS.
+  - **Keyless CI:** GitHub Actions assumes AWS roles through OIDC with **no stored AWS keys**. A pull-request workflow obtained temporary credentials as `olaolu-gha-plan`; every disallowed combination (wrong role, branch push) was **denied**.
+  - Least privilege proven with **11 of 11 IAM policy-simulator tests**: the apply role can manage only VPC networking in us-east-2 and only the dev/prod state files.
 
 ## 2. Why this lab: the problem and the evidence
 
@@ -92,11 +94,46 @@ flowchart TB
     BASE -.-> SA
 ```
 
+**Phase 5: keyless CI identity.** GitHub issues each workflow run a short-lived signed token (OIDC). AWS STS checks the token's signature and its `sub` and `aud` claims against a role's trust policy and, only on an exact match, returns credentials that expire within an hour.
+
+```mermaid
+flowchart LR
+    subgraph GH["GitHub: Olaolu-Ohiomoba/olaolu-aws-project"]
+        PR["Workflow run on a pull request<br/>sub = …:pull_request"]
+        ENV["Workflow job in environment dev / prod<br/>sub = …:environment:prod"]
+        OTHER["Any other run<br/>(branch push, other repo)"]
+    end
+
+    TOK["GitHub OIDC token<br/>signed · ~minutes · aud = sts.amazonaws.com"]
+
+    subgraph AWS["AWS account (us-east-2)"]
+        IDP["IAM OIDC provider<br/>token.actions.githubusercontent.com"]
+        STS["AWS STS<br/>AssumeRoleWithWebIdentity"]
+        PLAN["olaolu-gha-plan<br/>ReadOnlyAccess + state locks"]
+        APPLY["olaolu-gha-apply<br/>VPC networking us-east-2<br/>dev/prod state only"]
+        DENY["Denied"]
+    end
+
+    PR --> TOK
+    ENV --> TOK
+    OTHER --> TOK
+    TOK --> STS
+    IDP -. "verifies signature" .-> STS
+    STS -- "sub = pull_request" --> PLAN
+    STS -- "sub = environment:dev/prod" --> APPLY
+    STS -- "no exact match" --> DENY
+```
+
+The identity roots (`bootstrap`, `envs/account`, `ci-identity`) are applied only from the laptop; the pipeline can never change its own permissions.
+
 **Repository layout:**
 ```
+.github/workflows/
+└── oidc-trust-test.yml             # proves the role trust from GitHub's side
 modules/                            # reusable; later labs use them too
 ├── network/                        # VPC, subnets, route tables, locked default SG
-└── account-baseline/               # CloudTrail + log bucket, EBS default encryption, S3 BPA
+├── account-baseline/               # CloudTrail + log bucket, EBS default encryption, S3 BPA
+└── github-oidc/                    # GitHub OIDC provider + roles with exact-match trust
 labs/01-foundation/
 ├── README.md
 ├── bootstrap/                      # creates the state bucket, then stores its own state in it
@@ -112,6 +149,7 @@ labs/01-foundation/
 │   │   └── backend.tf · providers.tf · versions.tf · .terraform.lock.hcl
 │   ├── dev/                        # network, 10.10.0.0/16 (state: dev/)
 │   └── prod/                       # network, 10.20.0.0/16 (state: prod/)
+├── ci-identity/                    # OIDC provider + CI roles; laptop-only (state: ci-identity/)
 └── evidence/
 ```
 
@@ -143,6 +181,14 @@ labs/01-foundation/
 | Trail bucket policy scoped with `aws:SourceArn` | Only this trail can write to the bucket (prevents the "confused deputy" problem) | The trail ARN is computed in code so the policy exists before the trail |
 | Imported the console budget with an `import` block instead of re-creating it | Keeps the budget's history and its verified alert email; shows how to bring hand-built resources under code | The code had to match the live settings exactly before applying (see troubleshooting) |
 | Alert email in a git-ignored `terraform.tfvars`, with a committed `account.example.tfvars` | The personal email never enters the repository | Each workstation needs its own tfvars file |
+| GitHub OIDC instead of AWS access keys stored as GitHub secrets | Nothing long-lived to leak; credentials last at most an hour and are tied to one repo and event | Trust conditions must exactly match GitHub's token format |
+| CI roles in a separate, laptop-only root (`ci-identity`) | A pull request can never widen the pipeline's own permissions | Role changes need a local apply |
+| `StringEquals` on `sub` and `aud`; wildcards rejected by module validation | Wildcard subjects are the classic OIDC misconfiguration that lets other repos or branches assume a role | Every allowed subject must be listed |
+| Immutable subject format (`owner@ID/repo@ID`) | IDs are never reused, so a deleted or renamed repo's name can't be claimed to assume the roles | Two numeric IDs to look up; they are public |
+| Plan role: `ReadOnlyAccess` plus write only to `*.tflock` objects | `terraform plan` can read everything it manages and take the state lock, but can change nothing | Pull-request plans can also read state (accepted risk, see Security) |
+| Apply role: custom least-privilege policy instead of `PowerUserAccess` | Can manage only VPC networking in us-east-2 and only the dev/prod state files; can't touch IAM, CloudTrail, other state, or launch compute | A missing permission will show up as `AccessDenied` in the pipeline and must be added deliberately |
+| Apply role trusts GitHub environments `dev` and `prod` | Environments can require approval and restrict deployment to `main` | On GitHub Free, environments aren't available for private repositories (see Next) |
+| Account ID kept in a GitHub secret, not in workflow files | GitHub masks secret values in logs | One setting to maintain |
 
 ## 5. Prerequisites
 
@@ -204,6 +250,17 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 | 4E-3 | Applied the saved plan, removed the `import` block, verified with the AWS CLI | **1 imported, 10 added, 1 changed, 0 destroyed**; 8 of 8 checks pass | [p4-09](evidence/p4-09-account-apply.txt), [p4-10](evidence/p4-10-account-verify.txt) |
 | 4F | Planned all three environments with `-detailed-exitcode` | account, dev, prod: exit code **0** (no changes) | [p4-11](evidence/p4-11-all-envs-no-drift.txt) |
 
+### Phase 5: keyless CI identity
+
+| Step | What was done | Result | Evidence |
+| --- | --- | --- | --- |
+| 5A | Read-only discovery: existing OIDC providers, GitHub roles, IAM summary | None existed; IAM reads allowed; 11 roles, quota 1000 | [p5-01](evidence/p5-01-oidc-discovery.txt) |
+| 5B | `modules/github-oidc`: provider + roles from a map; exact-match trust; wildcards rejected | `terraform validate` passes | n/a |
+| 5C | `ci-identity` root with the provider and the read-only plan role | **4 to add, 0 to destroy**; 4 added; IAM read-back matches; plan = no changes. Confirmed this account type allows OIDC providers | [p5-02](evidence/p5-02-ci-identity-plan.txt), [p5-03](evidence/p5-03-ci-identity-apply.txt), [p5-04](evidence/p5-04-ci-identity-verify.txt) |
+| 5D | Least-privilege apply role; 11 IAM policy-simulator tests | **2 to add**, plan role unchanged; **11/11** allowed/denied as intended | [p5-05](evidence/p5-05-apply-role-plan.txt), [p5-06](evidence/p5-06-apply-role-apply.txt), [p5-07](evidence/p5-07-role-permission-tests.txt), [p5-07b](evidence/p5-07b-region-deny-source.txt) |
+| 5E | GitHub workflow `oidc-trust-test.yml` on a pull request and a branch push | First PR run failed (plan role denied) → found GitHub's immutable `sub` format → fixed trust (**0 add, 2 change, 0 destroy**) → both runs green | [p5-08](evidence/p5-08-trust-fix-plan.txt), [p5-09](evidence/p5-09-trust-fix-apply.txt), [p5-10](evidence/p5-10-trust-test-push.png), [p5-11](evidence/p5-11-trust-test-pr.png) |
+| 5F | README, module README, evidence; pull request #1 merged | All checks green before merge | this section |
+
 ## 7. Testing and validation
 
 **Security controls, as reported by the AWS API (`aws s3api get-*`):**
@@ -254,6 +311,29 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 | 7 | Budget tags | the five project tags | Pass |
 | 8 | Plan after removing the `import` block | No changes | Pass |
 
+**Phase 5 role boundaries (IAM policy simulator, `aws iam simulate-principal-policy`):**
+
+| # | Role and action | Expected | Actual |
+| --- | --- | --- | --- |
+| 1 | apply: `ec2:CreateVpc` in us-east-2 | allowed | allowed |
+| 2 | apply: `ec2:CreateVpc` in us-west-2 | implicitDeny | **explicitDeny** (an Organizations SCP above the account; stronger than designed) |
+| 3 | apply: `ec2:RunInstances` | implicitDeny | implicitDeny |
+| 4 | apply: `iam:CreateRole` | implicitDeny | implicitDeny |
+| 5 | apply: `cloudtrail:StopLogging` | implicitDeny | implicitDeny |
+| 6 | apply: write `dev/terraform.tfstate` | allowed | allowed |
+| 7 | apply: write `account/terraform.tfstate` | implicitDeny | implicitDeny |
+| 8 | apply: write `ci-identity/terraform.tfstate` | implicitDeny | implicitDeny |
+| 9 | plan: `ec2:CreateVpc` | implicitDeny | implicitDeny |
+| 10 | plan: write `dev/terraform.tfstate` | implicitDeny | implicitDeny |
+| 11 | plan: write `dev/terraform.tfstate.tflock` | allowed | allowed |
+
+**Phase 5 trust, tested with real GitHub tokens:**
+
+| Run | Token `sub` | Plan role | Apply role |
+| --- | --- | --- | --- |
+| push to `phase5-oidc` | `repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:ref:refs/heads/phase5-oidc` | denied ✓ | denied ✓ |
+| pull request #1 | `repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:pull_request` | **allowed ✓** (`assumed-role/olaolu-gha-plan/GitHubActions`) | denied ✓ |
+
 ## 8. Troubleshooting log
 
 | Symptom | Cause | Fix |
@@ -270,6 +350,13 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 | Two `account-baseline` folders in VS Code | Module files created inside `envs/account/modules/` by mistake | Deleted the duplicate; modules live only at the repository root |
 | VS Code underlined module inputs as "unexpected attribute" after a successful apply | The Terraform extension cached the module before its variables existed | `Developer: Reload Window`; `terraform validate` was already passing |
 | `Broken pipe` lines in the verification output | `head -n 5` stopped reading `aws s3 ls` early | Harmless; left in the evidence unedited |
+| Secret scan flagged three lines in lock files | Provider checksums (`zh:`) contain 12-digit runs | False positive; the scan now skips `zh:`/`h1:` lines |
+| Simulator returned `explicitDeny` for us-west-2 instead of the predicted `implicitDeny` | Our policies have no Deny; the simulator showed `AllowedByOrganizations: false` and no permissions boundary | An AWS Organizations SCP above the project account blocks other Regions. Recorded as a second guardrail |
+| **Pull-request run: plan role denied** when it should be allowed | The repo uses GitHub's **immutable OIDC subject format** (default for repositories created after mid-2026): `repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:…`. The trust policy expected the classic `repo:Olaolu-Ohiomoba/olaolu-aws-project:…` | Added a workflow step that decodes and prints only the token's `sub`; added `github_owner_id` / `github_repository_id` to the module; re-applied (2 trust policies changed in place); both runs green |
+| The push test passed before the fix | It only expected denials, and a wrong policy also denies | Every access test needs a case that must succeed; the PR test caught the problem |
+| Workflow started no jobs (`Invalid workflow file`, 0 checks) | A pasted step had wrong YAML indentation | Replaced the whole file; validated locally with `python3 -c 'import yaml…'` before pushing |
+| `No file or directory at ../../../modules/github-oidc` | Command run from the repo root; relative paths depend on the current folder | `cd labs/01-foundation/ci-identity` first |
+| `No valid credential sources found` | The `aws login` session reached its maximum lifetime | `aws login`, then `aws sts get-caller-identity` |
 
 ## 9. Security considerations
 
@@ -282,6 +369,10 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 - **Accepted risk:** the trail covers us-east-2 only. This account can't use other Regions, so no activity is unrecorded today; a standard account would use a multi-Region trail.
 - **Known gap:** no VPC flow logs yet (Lab 4).
 - The budget alert email is supplied from a git-ignored `terraform.tfvars`; only a placeholder example is committed.
+- **CI has no stored AWS keys.** GitHub Actions uses OIDC; roles trust only this repository (by immutable owner and repo IDs), only exact `sub` values, and only tokens issued for `sts.amazonaws.com`. Sessions last at most one hour.
+- **Separation of duties:** the pipeline can't modify IAM, CloudTrail, the account baseline or its own roles; those roots are applied only from the laptop.
+- **Accepted risk:** the plan role has `ReadOnlyAccess`, so pull-request plans can read everything, including state files. Accepted while the repository is private; GitHub doesn't issue OIDC tokens to pull requests from forks by default. To revisit before the repository is public.
+- The AWS account ID is a GitHub Actions secret, so it is masked (`***`) in workflow logs and never appears in workflow files.
 
 ## 10. Controls and compliance
 
@@ -310,6 +401,11 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | Baseline configuration (environments) | CM-2 | Dev and prod built from one module; the only differences are 4 reviewed inputs | p4-04 |
 | System component inventory | CM-8 | Every resource carries Project, Environment, Owner, ManagedBy and Lab tags | p4-10 |
 | Configuration monitoring (drift check) | CM-3, CM-6 | All three environments plan as no changes against AWS | p4-11 |
+| Federated, short-lived CI credentials | IA-5, IA-8 | GitHub OIDC provider; `AssumeRoleWithWebIdentity`; 1-hour sessions; no stored keys | p5-04, p5-11 |
+| Least privilege for CI | AC-6 | Plan role read-only plus state locks; apply role limited to VPC networking in us-east-2 and dev/prod state | p5-07 |
+| Prohibit privileged functions to non-privileged users | AC-6(10) | Apply role can't call IAM or stop CloudTrail (simulator tests 4–5) | p5-07 |
+| Separation of duties | AC-5 | Identity and audit roots applied only from the laptop; the pipeline can't change its own permissions | p5-07 |
+| Access enforcement (CI trust) | AC-3 | Exact-match `sub`/`aud` trust; wrong branch and wrong role denied with real tokens | p5-10, p5-11 |
 
 **CIS AWS Foundations Benchmark alignment (Phase 4):** CloudTrail enabled (single-Region; deviation documented above), CloudTrail log file validation enabled, S3 Block Public Access at the account level, EBS default encryption enabled, and the default security group restricts all traffic. Not yet covered: VPC flow logs, CloudTrail encryption with KMS, CloudTrail integration with CloudWatch Logs.
 
@@ -320,6 +416,7 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | 1–2 | None | $0.00 |
 | 3 | One S3 bucket holding a ~13 KB state file plus versions | Estimated well under $0.01/month (storage and a few hundred requests); covered by the Free plan credit |
 | 4 | Two VPCs (subnets, route tables, internet gateways: no charge); one CloudTrail trail (first copy of management events: no charge); trail log bucket; account settings (no charge) | Estimated under $0.10/month, mostly log storage; no NAT gateway and no public IPv4 addresses, which are the usual hidden VPC costs |
+| 5 | IAM OIDC provider and roles (no charge); GitHub Actions minutes on a private repository (within the free monthly allowance) | $0.00 |
 
 See the [cost log](../../docs/cost-log.md).
 
@@ -327,6 +424,7 @@ See the [cost log](../../docs/cost-log.md).
 
 - Phases 1–2 created no AWS resources.
 - **Phase 4 resources are kept while Lab 1 continues** (they cost almost nothing, and the pipeline phases deploy to them). To remove them: `terraform destroy` in `envs/prod`, then `envs/dev`. For `envs/account`, decide first whether to keep the trail and the budget; the trail bucket must be emptied (all object versions) before it can be deleted.
+- **Phase 5 identity is kept** (no cost; the pipelines use it). To remove: `terraform destroy` in `ci-identity/`, then delete the `AWS_ACCOUNT_ID` repository secret.
 - **The state bucket is intentionally kept**: it's shared infrastructure that every later lab's state will use, and it costs almost nothing.
 - To remove it at the very end of the portfolio: migrate or delete all state that uses it, remove `prevent_destroy`, empty every object version, then `terraform destroy` in `bootstrap/`.
 
@@ -344,7 +442,13 @@ See the [cost log](../../docs/cost-log.md).
 - An import plan is the riskiest plan: Terraform will "correct" the live resource to match the code. Read every changed line, not just the summary.
 - One module, many environments: reviewing the diff between environments is faster and safer than reviewing two separate builds.
 - Keep secrets and personal data out of code by design (git-ignored tfvars plus a committed example), not by remembering to redact.
+- Match trust conditions to what the identity provider actually sends: decode a real token, don't rely on older documentation.
+- A test that only expects "denied" can't prove a policy is right; include a case that must be allowed.
+- `implicitDeny` and `explicitDeny` have different causes; an unexpected explicit deny means another policy layer (here an SCP) is involved.
+- Prove least privilege with the IAM policy simulator before the pipeline ever runs.
 
 ## 14. Next
 
-Phase 5: keyless CI identity. A GitHub OIDC identity provider in AWS and two narrowly scoped roles (plan and apply), so GitHub Actions can run Terraform without any stored AWS keys.
+Phase 6: CI/CD pipelines. Pull requests run `terraform plan` with the plan role and post the result; merges to `main` apply through GitHub environments with the apply role.
+
+**Constraint found in Phase 5:** on GitHub Free, environments aren't available for private repositories, and required reviewers on private repositories need GitHub Enterprise. The apply role trusts `environment:dev` and `environment:prod`, so a decision is needed before Phase 6 (recommended: make the repository public after a full-history secret scan).
