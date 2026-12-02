@@ -1,0 +1,17 @@
+# p6-20: first Terraform apply run (push to main, merge of PR #3 = d22afc9), GitHub public REST API (2026-12-02T14:57:36Z)
+# run 46906958963
+run: Terraform apply | event push | branch main | sha d22afc9 | completed success
+
+apply (dev) | success | started 2026-12-02T14:48:46Z | completed 2026-12-02T14:49:07Z
+    AWS credentials (OIDC, apply role) | success
+    terraform init | success
+    terraform plan (saved to tfplan) | success
+    terraform apply (only if the plan has changes) | skipped
+apply (prod) | success | started 2026-12-02T14:53:39Z | completed 2026-12-02T14:53:56Z
+    AWS credentials (OIDC, apply role) | success
+    terraform init | success
+    terraform plan (saved to tfplan) | success
+    terraform apply (only if the plan has changes) | skipped
+
+## Deployment approvals
+Olaolu-Ohiomoba approved ['prod'] | 6D first run: no-op approval test,
