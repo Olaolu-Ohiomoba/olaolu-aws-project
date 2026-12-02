@@ -1,0 +1,9 @@
+# p6-24: Repository tag in AWS after the dev apply, BEFORE prod approval (2026-12-02T16:17:18Z)
+# run 46912876653: apply (dev) done, apply (prod) waiting for review
+# command: aws resourcegroupstaggingapi get-resources (us-east-2) filtered by Project + Environment; count resources with tag Repository
+dev: tagged resources = 9 | with Repository tag = 9
+prod: tagged resources = 9 | with Repository tag = 0
+
+# VPCs (Environment, VpcId, Repository tag)
+dev	vpc-0a31f77e5e278fa19	Olaolu-Ohiomoba/olaolu-aws-project
+prod	vpc-08475e8b4bd9b4976	None
