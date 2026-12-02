@@ -1,0 +1,152 @@
+name: Terraform apply
+
+# After a merge to main:
+#   apply (dev)  -> environment dev, runs automatically
+#   apply (prod) -> environment prod, waits for the required reviewer, runs only if dev succeeded
+# Each job: plan to a file, then apply exactly that file (skipped when there are no changes).
+# Only envs/dev and envs/prod. bootstrap, envs/account and ci-identity stay laptop-only.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "modules/network/**"
+      - "labs/01-foundation/envs/dev/**"
+      - "labs/01-foundation/envs/prod/**"
+      - ".github/workflows/terraform-apply.yml"
+
+permissions:
+  contents: read
+
+# Applies queue one after another; never cancel an apply halfway (state could be left half-written).
+concurrency:
+  group: terraform-apply
+  cancel-in-progress: false
+
+env:
+  TF_VERSION: 1.17.2
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  dev:
+    name: apply (dev)
+    runs-on: ubuntu-latest
+    environment: dev        # puts "environment:dev" in the OIDC sub; only main may deploy here (6B-1)
+    permissions:
+      contents: read
+      id-token: write       # request the GitHub OIDC token for AWS
+    defaults:
+      run:
+        working-directory: labs/01-foundation/envs/dev
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: AWS credentials (OIDC, apply role)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/olaolu-gha-apply
+          aws-region: us-east-2
+
+      - name: terraform init
+        run: terraform init -lockfile=readonly
+
+      - name: terraform plan (saved to tfplan)
+        id: plan
+        run: |
+          set +e
+          terraform plan -no-color -detailed-exitcode -lock-timeout=120s -out=tfplan > plan.txt 2>&1
+          code=$?
+          set -e
+          sed -E 's/\b[0-9]{12}\b/<account-id>/g' plan.txt
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then exit 1; fi
+
+      - name: terraform apply (only if the plan has changes)
+        if: steps.plan.outputs.exitcode == '2'
+        run: |
+          set -o pipefail
+          terraform apply -no-color -lock-timeout=120s tfplan 2>&1 | sed -E 's/\b[0-9]{12}\b/<account-id>/g'
+
+      - name: Summary
+        if: always()
+        env:
+          EXITCODE: ${{ steps.plan.outputs.exitcode }}
+          APPLY: ${{ job.status }}
+        run: |
+          case "$EXITCODE" in
+            0) result="no changes, apply skipped" ;;
+            2) result="changes applied (job status: $APPLY)" ;;
+            *) result="plan failed or did not run" ;;
+          esac
+          echo "### Terraform apply: \`dev\`: $result" >> "$GITHUB_STEP_SUMMARY"
+
+  prod:
+    name: apply (prod)
+    needs: dev              # prod only after dev succeeded
+    runs-on: ubuntu-latest
+    environment: prod       # required reviewer (Olu) must approve before this job starts
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: labs/01-foundation/envs/prod
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: AWS credentials (OIDC, apply role)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/olaolu-gha-apply
+          aws-region: us-east-2
+
+      - name: terraform init
+        run: terraform init -lockfile=readonly
+
+      - name: terraform plan (saved to tfplan)
+        id: plan
+        run: |
+          set +e
+          terraform plan -no-color -detailed-exitcode -lock-timeout=120s -out=tfplan > plan.txt 2>&1
+          code=$?
+          set -e
+          sed -E 's/\b[0-9]{12}\b/<account-id>/g' plan.txt
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then exit 1; fi
+
+      - name: terraform apply (only if the plan has changes)
+        if: steps.plan.outputs.exitcode == '2'
+        run: |
+          set -o pipefail
+          terraform apply -no-color -lock-timeout=120s tfplan 2>&1 | sed -E 's/\b[0-9]{12}\b/<account-id>/g'
+
+      - name: Summary
+        if: always()
+        env:
+          EXITCODE: ${{ steps.plan.outputs.exitcode }}
+          APPLY: ${{ job.status }}
+        run: |
+          case "$EXITCODE" in
+            0) result="no changes, apply skipped" ;;
+            2) result="changes applied (job status: $APPLY)" ;;
+            *) result="plan failed or did not run" ;;
+          esac
+          echo "### Terraform apply: \`prod\`: $result" >> "$GITHUB_STEP_SUMMARY"
