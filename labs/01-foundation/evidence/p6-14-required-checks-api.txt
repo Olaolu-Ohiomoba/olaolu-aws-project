@@ -1,0 +1,8 @@
+# p6-14: rules enforced on main after adding required status checks (GitHub public REST API, 2026-12-02T12:35:38Z)
+# ruleset 28561331 protect-main: enforcement=active, updated_at=2026-12-02T12:35:09.627Z (saved by Olu)
+# integration_id 15368 = GitHub Actions app: only Actions runs can satisfy these checks
+
+deletion
+non_fast_forward
+pull_request | approvals: 0 | merge methods: ['merge']
+required_status_checks | strict: False | ['fmt-validate', 'plan (dev)', 'plan (prod)']
