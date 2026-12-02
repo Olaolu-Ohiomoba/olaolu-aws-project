@@ -163,7 +163,7 @@ labs/01-foundation/
 | WSL 2 (Ubuntu) workstation | Matches the Linux and Bash environments most cloud teams use | Browser hand-off from WSL needs a manual copy of the sign-in link |
 | Terraform installed from HashiCorp's signed apt repository | Packages are verified against HashiCorp's signing key (supply-chain protection) | One extra setup step |
 | GitHub over SSH (Ed25519 key with passphrase) | No passwords or tokens stored on disk; the server's identity is verified | Passphrase entry on each push |
-| Repository private until Lab 1 is reviewed | A public repository exposes its whole history | Made public after a secret scan |
+| Repository private until Lab 1 is reviewed | A public repository exposes its whole history | Made public in Phase 6A after a clean full-history scan of every commit and image ([p6-01](evidence/p6-01-history-secret-scan.txt)) |
 | State in S3 with `use_lockfile = true` (Terraform 1.10+) | S3 itself enforces the lock with a conditional write; no DynamoDB table to build or pay for | Requires Terraform 1.10 or later everywhere, including CI |
 | SSE-S3 (AES-256) instead of a KMS key | Encrypted at rest at no extra cost | No customer-managed key policy or key-level audit trail; revisit if state ever needs separate key control |
 | Bucket name with a random suffix (`-afbd78`) | Globally unique without exposing the AWS account ID in code | Name is less self-describing |
@@ -371,7 +371,13 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 - The budget alert email is supplied from a git-ignored `terraform.tfvars`; only a placeholder example is committed.
 - **CI has no stored AWS keys.** GitHub Actions uses OIDC; roles trust only this repository (by immutable owner and repo IDs), only exact `sub` values, and only tokens issued for `sts.amazonaws.com`. Sessions last at most one hour.
 - **Separation of duties:** the pipeline can't modify IAM, CloudTrail, the account baseline or its own roles; those roots are applied only from the laptop.
-- **Accepted risk:** the plan role has `ReadOnlyAccess`, so pull-request plans can read everything, including state files. Accepted while the repository is private; GitHub doesn't issue OIDC tokens to pull requests from forks by default. To revisit before the repository is public.
+- **Accepted risk (owner: Olaolu Ohiomoba; review by Lab 1 Phase 8):** the plan role has `ReadOnlyAccess`, so a pull-request plan can read everything in the account, including state files. Compensating controls, which hold now that the repository is public:
+  - Only the repository owner can push branches, so only the owner's pull requests can assume the role.
+  - Pull requests from forks get no OIDC token and no secrets, and their `GITHUB_TOKEN` is read-only (GitHub defaults, kept: "Run workflows from fork pull requests" off before going public; "Require approval for all external contributors" on after).
+  - No workflow uses `pull_request_target`.
+  - Role sessions last at most one hour, and every role assumption is recorded by CloudTrail.
+
+  Planned improvement: replace `ReadOnlyAccess` with a policy limited to what `envs/dev` and `envs/prod` plans actually read. Evidence: [p6-02](evidence/p6-02-actions-settings-before-public.png), p6-03.
 - The AWS account ID is a GitHub Actions secret, so it is masked (`***`) in workflow logs and never appears in workflow files.
 
 ## 10. Controls and compliance
