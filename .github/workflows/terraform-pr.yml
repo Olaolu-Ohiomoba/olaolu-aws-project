@@ -4,6 +4,8 @@ name: Terraform PR
 #   fmt-validate  -> formatting + syntax checks, no AWS credentials
 #   plan (dev)    -> terraform plan with the read-only OIDC role, plan posted as a PR comment
 #   plan (prod)   -> same for prod
+#   checkov       -> security scan of all Terraform + workflow files, no AWS credentials
+#   gitleaks      -> secret scan of the full git history, no AWS credentials
 # Only envs/dev and envs/prod are planned here. bootstrap, envs/account and
 # ci-identity are laptop-only (separation of duties).
 on:
@@ -23,6 +25,10 @@ env:
   TF_VERSION: 1.17.2        # same as the laptop
   TF_IN_AUTOMATION: "true"  # shorter output, no "run terraform apply" hints
   TF_INPUT: "false"         # never wait for interactive input
+  CHECKOV_VERSION: 3.4.14   # pinned; installed with pip, not a marketplace action
+  GITLEAKS_VERSION: 8.30.1  # same as the laptop
+  # SHA-256 of gitleaks_8.30.1_linux_x64.tar.gz from the official release checksums file.
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 
 jobs:
   fmt-validate:
@@ -50,6 +56,51 @@ jobs:
             (cd "labs/01-foundation/envs/$env" && terraform init -backend=false -lockfile=readonly && terraform validate)
             echo "::endgroup::"
           done
+
+  checkov:
+    name: checkov
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Checkov (pinned version, private virtual environment)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/checkov"
+          "$RUNNER_TEMP/checkov/bin/pip" install --quiet "checkov==${CHECKOV_VERSION}"
+          echo "$RUNNER_TEMP/checkov/bin" >> "$GITHUB_PATH"
+
+      - name: checkov (Terraform + GitHub Actions)
+        # Fails on any finding that isn't fixed or skipped in the code with a written reason.
+        run: |
+          checkov --version
+          checkov -d . --framework terraform github_actions --compact --quiet --skip-download
+
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0          # every commit: a deleted secret is still in history
+          persist-credentials: false
+
+      - name: Install gitleaks (SHA-256 verified)
+        run: |
+          cd "$RUNNER_TEMP"
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum --check --strict -
+          tar -xzf "$archive" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: gitleaks (full history, findings redacted)
+        run: |
+          gitleaks version
+          gitleaks git . --redact --no-banner
 
   plan:
     name: plan (${{ matrix.env }})
