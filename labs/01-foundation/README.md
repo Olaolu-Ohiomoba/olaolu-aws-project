@@ -377,7 +377,7 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
   - No workflow uses `pull_request_target`.
   - Role sessions last at most one hour, and every role assumption is recorded by CloudTrail.
 
-  Planned improvement: replace `ReadOnlyAccess` with a policy limited to what `envs/dev` and `envs/prod` plans actually read. Evidence: [p6-02](evidence/p6-02-actions-settings-before-public.png), p6-03.
+  Planned improvement: replace `ReadOnlyAccess` with a policy limited to what `envs/dev` and `envs/prod` plans actually read. Evidence: [p6-02](evidence/p6-02-actions-settings-before-public.png), [p6-03](evidence/p6-03-fork-pr-approval-public.png).
 - The AWS account ID is a GitHub Actions secret, so it is masked (`***`) in workflow logs and never appears in workflow files.
 
 ## 10. Controls and compliance
