@@ -1,0 +1,12 @@
+# p6-09: direct push to main rejected by ruleset protect-main (2026-12-02)
+# Test: empty commit e1c9ec1 pushed with: git push origin test-ruleset-direct-push:main
+# Afterwards GitHub public API: main still at e9535eb (unchanged)
+
+remote: error: GH013: Repository rule violations found for refs/heads/main.        
+remote: Review all repository rules at https://github.com/Olaolu-Ohiomoba/olaolu-aws-project/rules?ref=refs%2Fheads%2Fmain        
+remote: 
+remote: - Changes must be made through a pull request.        
+remote: 
+To github.com:Olaolu-Ohiomoba/olaolu-aws-project.git
+ ! [remote rejected] test-ruleset-direct-push -> main (push declined due to repository rule violations)
+error: failed to push some refs to 'github.com:Olaolu-Ohiomoba/olaolu-aws-project.git'
