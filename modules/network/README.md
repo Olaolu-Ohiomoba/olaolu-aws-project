@@ -11,6 +11,6 @@ A VPC across 2–3 Availability Zones with public and private subnets.
 | --- | --- | --- | --- |
 | `name` | string | (required) | Name prefix, e.g. `olaolu-dev` |
 | `cidr_block` | string | (required) | VPC range, e.g. `10.10.0.0/16` |
-| `az_count` | number | `2` | Availability Zones (2–3) |
+| `availability_zones` | list(string) | (required) | Availability Zone names (2–3), pinned explicitly, e.g. `["us-east-2a", "us-east-2b"]` |
 
 Outputs: `vpc_id`, `vpc_cidr_block`, `availability_zones`, `public_subnet_ids`, `private_subnet_ids`.

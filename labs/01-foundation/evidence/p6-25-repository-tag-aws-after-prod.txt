@@ -1,0 +1,8 @@
+# p6-25: Repository tag in AWS AFTER prod approval and apply (2026-12-02T16:32:51Z)
+# run 46912876653: apply (dev) success 15:18:40Z; Olu approved prod; apply (prod) success 16:31:12Z
+dev: tagged resources = 9 | with Repository tag = 9
+prod: tagged resources = 9 | with Repository tag = 9
+
+# VPCs (Environment, VpcId, Repository tag)
+dev	vpc-0a31f77e5e278fa19	Olaolu-Ohiomoba/olaolu-aws-project
+prod	vpc-08475e8b4bd9b4976	Olaolu-Ohiomoba/olaolu-aws-project

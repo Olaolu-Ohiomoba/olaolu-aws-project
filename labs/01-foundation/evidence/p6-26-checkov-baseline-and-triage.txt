@@ -1,0 +1,27 @@
+# p6-26: Checkov 3.4.14 first scan of the whole repo (terraform + github_actions), 2026-12-02, before triage
+# command: checkov -d . --framework terraform github_actions --compact --skip-download
+
+github_actions: passed 148, failed 0, skipped 0
+terraform: passed 108, failed 15, skipped 0
+  FAIL CKV_AWS_300  module.baseline.aws_s3_bucket_lifecycle_configuration.trail    /modules/account-baseline/main.tf
+  FAIL CKV_AWS_67   module.baseline.aws_cloudtrail.this                            /modules/account-baseline/main.tf
+  FAIL CKV_AWS_35   module.baseline.aws_cloudtrail.this                            /modules/account-baseline/main.tf
+  FAIL CKV_AWS_252  module.baseline.aws_cloudtrail.this                            /modules/account-baseline/main.tf
+  FAIL CKV_AWS_394  module.network.aws_availability_zones.available                /modules/network/main.tf
+  FAIL CKV2_AWS_11  module.network.aws_vpc.this                                    /modules/network/main.tf
+  FAIL CKV_AWS_18   aws_s3_bucket.tfstate                                          /labs/01-foundation/bootstrap/main.tf
+  FAIL CKV_AWS_18   module.baseline.aws_s3_bucket.trail                            /modules/account-baseline/main.tf
+  FAIL CKV2_AWS_62  aws_s3_bucket.tfstate                                          /labs/01-foundation/bootstrap/main.tf
+  FAIL CKV2_AWS_62  module.baseline.aws_s3_bucket.trail                            /modules/account-baseline/main.tf
+  FAIL CKV_AWS_144  aws_s3_bucket.tfstate                                          /labs/01-foundation/bootstrap/main.tf
+  FAIL CKV_AWS_144  module.baseline.aws_s3_bucket.trail                            /modules/account-baseline/main.tf
+  FAIL CKV2_AWS_10  module.baseline.aws_cloudtrail.this                            /modules/account-baseline/main.tf
+  FAIL CKV_AWS_145  aws_s3_bucket.tfstate                                          /labs/01-foundation/bootstrap/main.tf
+  FAIL CKV_AWS_145  module.baseline.aws_s3_bucket.trail                            /modules/account-baseline/main.tf
+
+# Triage (decided by Olu, 2026-12-02): FIX F1 CKV_AWS_300 (abort incomplete multipart uploads on trail bucket), F2 CKV_AWS_394 (pin AZs by zone-name);
+# ACCEPT with inline #checkov:skip + reason: CKV_AWS_67, CKV_AWS_35, CKV_AWS_145 (x2), CKV_AWS_144 (x2), CKV2_AWS_10, CKV_AWS_252, CKV2_AWS_11, CKV_AWS_18 (x2), CKV2_AWS_62 (x2) = 13
+
+# After fixes and skips:
+github_actions: passed 148, failed 0, skipped 0
+terraform: passed 110, failed 0, skipped 13

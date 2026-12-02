@@ -1,5 +1,10 @@
 # The S3 bucket that stores Terraform state for the whole project.
 resource "aws_s3_bucket" "tfstate" {
+  # Accepted risks (Checkov), owner Olu, recorded in the Lab 1 README (6E):
+  #checkov:skip=CKV_AWS_145: SSE-S3 (AES-256) instead of a customer-managed KMS key; KMS adds cost with no lab benefit yet. Review in Lab 5.
+  #checkov:skip=CKV_AWS_144: Cross-Region replication is impossible on this single-Region project account; versioning protects against deletion. Review in Lab 7 (DR).
+  #checkov:skip=CKV_AWS_18: No S3 server access logging (would need another log bucket); CloudTrail records management events. Review in Lab 4.
+  #checkov:skip=CKV2_AWS_62: Event notifications not needed; nothing consumes them. Not a security gap.
   bucket = var.state_bucket_name
 
   lifecycle {
