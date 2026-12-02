@@ -8,6 +8,7 @@ provider "aws" {
       Owner       = "Olaolu-Ohiomoba"
       ManagedBy   = "terraform"
       Lab         = "01-foundation"
+      Repository  = "Olaolu-Ohiomoba/olaolu-aws-project"
     }
   }
 }
