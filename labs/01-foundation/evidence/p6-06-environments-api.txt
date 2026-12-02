@@ -1,0 +1,26 @@
+p6-06  GitHub environments as stored (public REST API, unauthenticated)
+Lab 1 / Phase 6 / Part 6B-1 - 2026-12-02T09:04:42Z
+$ curl -s https://api.github.com/repos/Olaolu-Ohiomoba/olaolu-aws-project/environments
+total_count: 2
+
+environment: dev   (updated_at 2026-12-02T09:04:08Z)
+  can_admins_bypass: False
+  deployment_branch_policy: {'protected_branches': False, 'custom_branch_policies': True}
+  rule branch_policy
+
+environment: prod   (updated_at 2026-12-02T08:51:59Z)
+  can_admins_bypass: False
+  deployment_branch_policy: {'protected_branches': False, 'custom_branch_policies': True}
+  rule required_reviewers: reviewers = ['Olaolu-Ohiomoba'] | prevent_self_review = False
+  rule branch_policy
+
+$ curl -s .../environments/dev/deployment-branch-policies
+   branch pattern: main
+
+$ curl -s .../environments/prod/deployment-branch-policies
+   branch pattern: main
+
+Meaning: only refs/heads/main can run a job in dev or prod, so only main
+can receive an OIDC token with sub ...:environment:dev|prod, the only
+subjects olaolu-gha-apply trusts. prod also waits for Olu's approval.
+No administrator bypass on either environment.
