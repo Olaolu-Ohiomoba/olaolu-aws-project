@@ -1,0 +1,24 @@
+# p6-27: laptop-only apply of F1 (CKV_AWS_300) to envs/account, 2026-12-02; account ID redacted, colour codes removed
+# command: terraform apply tfplan  (plan: 0 to add, 1 to change, 0 to destroy)
+
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Modifying... [id=olaolu-aws-project-cloudtrail-afbd78]
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Still modifying... [id=olaolu-aws-project-cloudtrail-afbd78, 00m12s elapsed]
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Still modifying... [id=olaolu-aws-project-cloudtrail-afbd78, 00m22s elapsed]
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Still modifying... [id=olaolu-aws-project-cloudtrail-afbd78, 00m32s elapsed]
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Still modifying... [id=olaolu-aws-project-cloudtrail-afbd78, 00m43s elapsed]
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Still modifying... [id=olaolu-aws-project-cloudtrail-afbd78, 00m53s elapsed]
+module.baseline.aws_s3_bucket_lifecycle_configuration.trail: Modifications complete after 59s [id=olaolu-aws-project-cloudtrail-afbd78]
+
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+
+Outputs:
+
+budget_name = "olu's-aws-project-monthly"
+trail_arn = "arn:aws:cloudtrail:us-east-2:<account-id>:trail/olaolu-aws-project-trail"
+trail_bucket_name = "olaolu-aws-project-cloudtrail-afbd78"
+
+# verification:
+$ aws s3api get-bucket-lifecycle-configuration --bucket olaolu-aws-project-cloudtrail-afbd78 --query 'Rules[].[ID,AbortIncompleteMultipartUpload.DaysAfterInitiation]' --output text
+expire-audit-logs	7
+$ terraform plan -detailed-exitcode   (envs/account, afterwards)
+No changes. Your infrastructure matches the configuration.  (exit 0)

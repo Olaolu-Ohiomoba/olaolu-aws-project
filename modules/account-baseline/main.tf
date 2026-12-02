@@ -25,6 +25,11 @@ resource "aws_s3_account_public_access_block" "this" {
 # ---------- CloudTrail log bucket ----------
 
 resource "aws_s3_bucket" "trail" {
+  # Accepted risks (Checkov), owner Olu, recorded in the Lab 1 README (6E):
+  #checkov:skip=CKV_AWS_145: SSE-S3 (AES-256) instead of a customer-managed KMS key; KMS adds cost with no lab benefit yet. Review in Lab 5.
+  #checkov:skip=CKV_AWS_144: Cross-Region replication is impossible on this single-Region project account. Review in Lab 7 (DR).
+  #checkov:skip=CKV_AWS_18: No S3 server access logging (would need another log bucket); CloudTrail records management events. Review in Lab 4.
+  #checkov:skip=CKV2_AWS_62: Event notifications not needed; nothing consumes them. Not a security gap.
   bucket = var.trail_bucket_name
 }
 
@@ -78,6 +83,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "trail" {
 
     noncurrent_version_expiration {
       noncurrent_days = 30
+    }
+
+    # Clean up uploads that never finished (they'd otherwise be billed forever). CKV_AWS_300.
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
     }
   }
 
@@ -161,6 +171,11 @@ resource "aws_s3_bucket_policy" "trail" {
 # ---------- The trail ----------
 
 resource "aws_cloudtrail" "this" {
+  # Accepted risks (Checkov), owner Olu, recorded in the Lab 1 README (6E):
+  #checkov:skip=CKV_AWS_67: This project account is fixed to us-east-2 and does not support multi-Region trails (documented deviation). Review at the Lab 5/7 account decision.
+  #checkov:skip=CKV_AWS_35: Log files use SSE-S3 instead of a customer-managed KMS key (cost); integrity is covered by log file validation. Review in Lab 5.
+  #checkov:skip=CKV2_AWS_10: No CloudWatch Logs delivery yet (ingestion cost); alerting is built in Lab 4. Review in Lab 4.
+  #checkov:skip=CKV_AWS_252: No SNS topic for log delivery notifications; nothing subscribes. Alerting is built in Lab 4.
   name                          = var.trail_name
   s3_bucket_name                = aws_s3_bucket.trail.id
   is_multi_region_trail         = false # this account type doesn't support multi-Region
