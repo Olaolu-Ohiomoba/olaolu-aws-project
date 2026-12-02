@@ -1,0 +1,12 @@
+# p6-12: PR #2 checks and plan comments, via GitHub public REST API (2026-12-02T12:26:06Z)
+# commit 9980bf4 (ci(lab1): PR workflow)
+
+## Check runs
+plan (dev)     completed  success
+plan (prod)    completed  success
+fmt-validate   completed  success
+trust-test     completed  success
+
+## PR comments (author | heading | 12-digit numbers found)
+github-actions[bot] | ### Terraform plan: `dev` (no changes) | 0
+github-actions[bot] | ### Terraform plan: `prod` (no changes) | 0

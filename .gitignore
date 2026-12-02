@@ -41,3 +41,4 @@ desktop.ini
 .vscode/
 .idea/
 
+.claude/settings.local.json

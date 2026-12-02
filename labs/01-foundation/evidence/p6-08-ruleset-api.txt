@@ -1,0 +1,24 @@
+p6-08  Ruleset protecting main, as enforced (public REST API, unauthenticated)
+Lab 1 / Phase 6 / Part 6B-2 - 2026-12-02T11:25:11Z
+
+$ curl -s https://api.github.com/repos/Olaolu-Ohiomoba/olaolu-aws-project/rulesets
+  id 28561331 | name protect-main | target branch | enforcement active | updated 2026-12-02T11:18:15.907Z
+
+$ curl -s https://api.github.com/repos/Olaolu-Ohiomoba/olaolu-aws-project/rules/branches/main
+  rule deletion
+  rule non_fast_forward
+  rule pull_request
+      required_approving_review_count = 0
+      dismiss_stale_reviews_on_push = False
+      required_reviewers = []
+      require_code_owner_review = False
+      require_last_push_approval = False
+      required_review_thread_resolution = False
+      require_extra_approval_for_unattributed_changes = True
+      allowed_merge_methods = ['merge']
+
+Meaning: main accepts changes only through a pull request, merged with a
+merge commit; main cannot be force-pushed or deleted; bypass list is empty
+(applies to the owner too). Required approvals = 0 because GitHub does not
+let a PR author approve their own PR (sole maintainer); the human gate is
+the prod environment approval. Status checks are added after 6C.
