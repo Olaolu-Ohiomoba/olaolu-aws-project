@@ -1,6 +1,6 @@
 # Lab 1: Terraform Foundation and Keyless CI/CD
 
-> **Status: in progress.** Phases 1–6 complete: account security, workstation setup, Terraform remote state in S3, reusable modules deploying dev and prod networks plus an account-wide security baseline, keyless CI identity (GitHub OIDC with least-privilege plan and apply roles), and GitHub Actions pipelines (pull-request checks with security scans; apply on merge, dev automatically and prod after approval). Next: drift detection and failure drills.
+> **Status: in progress.** Phases 1–7 complete: account security, workstation setup, Terraform remote state in S3, reusable modules deploying dev and prod networks plus an account-wide security baseline, keyless CI identity (GitHub OIDC with least-privilege plan and apply roles), GitHub Actions pipelines (pull-request checks with security scans; apply on merge, dev automatically and prod after approval), and drift detection with deliberate failure drills and a rebuild of dev from code. Next: Phase 8 wrap-up.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
@@ -19,6 +19,9 @@
   - **Pipelines:** every pull request runs 5 required checks (format/validate, plan dev, plan prod, Checkov, gitleaks) and gets a redacted plan comment per environment; nothing reaches `main` without a pull request.
   - **Real change delivered through the pipeline:** a tag change planned as **0 to add, 9 to change, 0 to destroy** per environment; dev applied automatically, prod waited for approval. AWS showed prod at **0 of 9** tagged before approval and **9 of 9** after.
   - **Gates proven by breaking them:** a formatting error and a deliberate SSH-open-to-the-internet security group were both **blocked from merging**; the insecure change never reached AWS.
+  - **Drift detection:** a daily read-only plan of dev and prod opens a GitHub issue when AWS no longer matches the code, and closes it once they match again. A console change on dev was **detected, repaired through the pipeline, and the issue closed automatically**. The drill also exposed a blind spot (rules added to the default security group were invisible), which was fixed in the module.
+  - **Failure drills, each diagnosed and recovered:** a held state lock (drift job failed safely, **no false alarm**), a committed fake secret (**merge blocked**), and a merged change needing a permission the deploy role doesn't have (**apply denied, prod never started, nothing created**, rolled back with a revert pull request).
+  - **Rebuilt from code:** the dev network was destroyed (**13 destroyed**) and rebuilt (**13 added**) from Terraform alone; the re-plan and the pipeline's drift check both showed **no changes**.
 
 ## 2. Why this lab: the problem and the evidence
 
@@ -168,12 +171,25 @@ flowchart LR
     AP -- "olaolu-gha-apply" --> AWSP["prod VPC"]
 ```
 
+**Phase 7: drift detection.** Once a day (and on demand), a read-only plan compares each environment with the code. Drift becomes a GitHub issue; an error (such as a held state lock) fails the job without raising a false drift alarm.
+
+```mermaid
+flowchart LR
+    T["Schedule 06:17 UTC daily<br/>or Run workflow (manual)"] --> J["Terraform drift workflow<br/>GitHub environment drift (main only)"]
+    J -- "OIDC: olaolu-gha-plan (read-only)" --> PL["terraform plan -detailed-exitcode<br/>dev and prod, separately"]
+    PL -- "exit 0: no changes" --> OK["Job green<br/>open drift issue closed with a comment"]
+    PL -- "exit 2: drift" --> ISS["Job red<br/>issue 'Drift detected: env' opened or updated<br/>(redacted plan inside)"]
+    PL -- "exit 1: error, e.g. state lock" --> ERR["Job red, no issue<br/>an error is not drift"]
+    ISS --> FIX["Fix by pull request<br/>pipeline applies, next drift run closes the issue"]
+```
+
 **Repository layout:**
 ```
 .github/workflows/
 ├── oidc-trust-test.yml             # proves the role trust from GitHub's side (Phase 5)
 ├── terraform-pr.yml                # pull requests: fmt/validate, plan dev+prod, checkov, gitleaks
-└── terraform-apply.yml             # merge to main: apply dev, then prod after approval
+├── terraform-apply.yml             # merge to main: apply dev, then prod after approval
+└── terraform-drift.yml             # daily + manual: read-only plan, drift becomes a GitHub issue (Phase 7)
 modules/                            # reusable; later labs use them too
 ├── network/                        # VPC, subnets, route tables, locked default SG
 ├── account-baseline/               # CloudTrail + log bucket, EBS default encryption, S3 BPA
@@ -243,6 +259,13 @@ labs/01-foundation/
 | Third-party actions pinned to full commit SHAs | A moved or hijacked tag can't change the code that runs with AWS credentials | Updates are manual (look up the new SHA) |
 | Checkov and gitleaks installed directly (pinned version; gitleaks SHA-256 checked), not through marketplace actions | Fewer third-party actions in the credential path | A few more lines of workflow |
 | Checkov findings either fixed or skipped **inline, per resource, with a written reason and review lab** | The scanner stays strict for new code; every exception is visible in review | 13 accepted findings to revisit in later labs |
+| Daily drift check (plus manual runs) with the read-only plan role, through its own GitHub environment `drift` (main only, no reviewer) | Console changes are found within a day, by an identity that can't change anything | The plan role now also trusts `environment:drift`; still read-only |
+| Drift raises **one GitHub issue per environment**: opened, updated on each red run, closed automatically when clean | A visible, trackable record instead of a red badge nobody reads | No paging or chat alert yet (observability is Lab 4) |
+| Exit code 1 (error) fails the drift job but **never opens a drift issue** | A held lock or an expired credential is not drift; false alarms teach people to ignore alerts | Errors are seen only as a red run |
+| Apply role can **revoke** security-group rules but not **authorize** them | The module manages only the default security group, with no rules; the pipeline may remove drift but can never open a port | A future lab that needs rules adds them back, scoped by condition |
+| Default security group declares `ingress = []` and `egress = []` | Unset, these optional + computed attributes adopt whatever exists, so added rules were invisible to drift detection | None found |
+| Failed applies are recovered with a **revert pull request**, not by widening the deploy role | A red pipeline is not a reason to grant permissions; the revert goes through the same checks | Takes a pull request instead of a quick fix |
+| Destroy and rebuild drills run from the laptop with saved plans, not from the pipeline | The pipeline applies only on code changes and has no destroy path by design | The drill depends on a person running it |
 
 ## 5. Prerequisites
 
@@ -332,6 +355,24 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 | 6E-D | Deliberately insecure PR #6: a security group allowing SSH (tcp/22) from `0.0.0.0/0` in dev | `checkov` **failed** (CKV_AWS_24, CKV2_AWS_5), **merge blocked**, while `plan (dev)` passed with 1 to add; PR closed unmerged; nothing reached AWS | [p6-32](evidence/p6-32-insecure-pr-merge-blocked.png), [p6-33](evidence/p6-33-checkov-ckv-aws-24-log.png), [p6-33b](evidence/p6-33b-insecure-pr-blocked-api.txt), [p6-34](evidence/p6-34-insecure-pr-closed-unmerged.png) |
 | 6F | README, control matrix, cost log, evidence; merged through the pipeline | this section | this section |
 
+### Phase 7: drift detection and failure drills
+
+| Step | What was done | Result | Evidence |
+| --- | --- | --- | --- |
+| 7A | Closed the 6F gap: removed `ec2:AuthorizeSecurityGroupIngress` / `Egress` from `olaolu-gha-apply` (laptop apply in `ci-identity`) | **0 to add, 1 to change, 0 to destroy**; re-plan no changes; simulator: Authorize\* `implicitDeny`, Revoke\* and `CreateVpc` allowed | [p7-01](evidence/p7-01-apply-role-authorize-removed-plan.txt), [p7-02](evidence/p7-02-apply-role-authorize-removed-verify.txt) |
+| 7B-1 | Plan role also trusts `environment:drift`; GitHub environment `drift` (main only, no reviewer, admin bypass off) | **0/1/0** (trust policy only); confirmed through the API | [p7-03](evidence/p7-03-plan-role-drift-trust-plan.txt), [p7-04](evidence/p7-04-environment-drift.png), [p7-05](evidence/p7-05-drift-trust-and-environment-verify.txt) |
+| 7B-2/3 | `terraform-drift.yml` (PR #8): daily schedule + manual run; per-environment plan with `-detailed-exitcode` and `-lock-timeout=120s`; opens, updates and closes one issue per environment | First manual run: dev and prod **green**, no issue | [p7-06](evidence/p7-06-drift-run-no-drift.png), [p7-07](evidence/p7-07-first-drift-run-api.txt) |
+| 7C-1/2 | Console drift on dev: a tag `DriftTest=console` on the VPC and a harmless rule (tcp/443 from 10.10.0.0/16) on the default security group | Drift run: dev **red**, issue #9 opened. The plan showed **the tag only**: the security-group rule was invisible (blind spot) | [p7-08](evidence/p7-08-dev-baseline-before-drift.txt), [p7-09](evidence/p7-09-dev-default-sg-console-rule.png), [p7-10](evidence/p7-10-dev-after-console-drift.txt), [p7-11](evidence/p7-11-drift-run-dev-red.png), [p7-12](evidence/p7-12-drift-issue-dev.png), [p7-13](evidence/p7-13-drift-detected-dev-api.txt) |
+| 7C-3/4 | Fix in `modules/network`: `ingress = []`, `egress = []` (PR #10); merged | Local plans: dev **0/2/0**, prod no changes. Pipeline: dev applied **0/2/0** (rule revoked, tag removed) with the revoke-only role; prod approved, no changes | [p7-14](evidence/p7-14-module-fix-local-plans.txt), [p7-16](evidence/p7-16-dev-apply-revoke-log.png), [p7-17](evidence/p7-17-dev-repaired-before-prod-approval.txt) |
+| 7C-5 | Drift run after the repair | Both **green**; issue #9 **closed automatically** with a comment | [p7-18](evidence/p7-18-drift-issue-closed.png), [p7-19](evidence/p7-19-drift-loop-closed-api.txt) |
+| 7D-1 | Lock drill: a laptop apply paused at its prompt held the dev lock during a manual drift run | `drift (dev)` failed after the 120 s lock wait; **no drift issue** (error, not drift); prod green; lock released; re-run green | [p7-20](evidence/p7-20-drift-dev-lock-error.png), [p7-21](evidence/p7-21-lock-drill-api.txt) |
+| 7D-3 | Secret drill: PR #11 committed a fake API key | Required `gitleaks` check **failed**, merge blocked; closed unmerged. The CI log said only "leaks found: 1", so `--verbose` was added (PR #12): rule, file, line and commit now show, secret still `REDACTED` | [p7-22](evidence/p7-22-gitleaks-pr-merge-blocked.png), [p7-23](evidence/p7-23-gitleaks-log-finding.png), [p7-23b](evidence/p7-23b-gitleaks-log-verbose.png), [p7-23c](evidence/p7-23c-gitleaks-pr-blocked-api.txt), [p7-24](evidence/p7-24-gitleaks-pr-closed-unmerged.png), [p7-25](evidence/p7-25-gitleaks-pr-closed-api.txt) |
+| 7D-2 | AccessDenied drill: PR #13 added a DHCP options set (free, not attached) to dev; the apply role has no `ec2:CreateDhcpOptions`; merged on purpose | All PR checks green, plan **1 to add**. `apply (dev)` failed: **403 `UnauthorizedOperation`** (implicit deny); `apply (prod)` **skipped**; nothing created; CloudTrail logged the denied call. Revert PR #14: plans no changes; apply run green | [p7-26](evidence/p7-26-accessdenied-pr-plan-dev.png), [p7-27](evidence/p7-27-accessdenied-run-dev-failed-prod-skipped.png), [p7-28](evidence/p7-28-accessdenied-dev-apply-log.png), [p7-29](evidence/p7-29-accessdenied-diagnosis.txt), [p7-30](evidence/p7-30-revert-pr-plan-dev-no-changes.png), [p7-31](evidence/p7-31-revert-apply-run-green.png), [p7-32](evidence/p7-32-accessdenied-drill-api.txt) |
+| 7E | Destroyed and rebuilt dev from code (laptop, saved plans, each approved) | **13 destroyed** (11 s), prod untouched; **13 added** (15 s) with new IDs; re-plan no changes; default security group 0 rules; pipeline drift run green | [p7-33](evidence/p7-33-dev-before-destroy.txt), [p7-34](evidence/p7-34-dev-vpc-before-destroy.png), [p7-35](evidence/p7-35-dev-after-destroy.txt), [p7-36](evidence/p7-36-dev-vpc-after-destroy.png), [p7-37](evidence/p7-37-dev-rebuilt-verified.txt), [p7-38](evidence/p7-38-drift-run-green-after-rebuild.png), [p7-38b](evidence/p7-38b-drift-run-after-rebuild-api.txt) |
+| 7F | Apply summary fixed (reports the apply step's own outcome); README, control matrix, evidence | this section | this section |
+
+**Dev IDs changed in 7E.** The dev VPC is now `vpc-0eb215547e3062d71` (was `vpc-0a31f77e5e278fa19`); evidence from Phases 4–7D shows the old IDs. IDs are not part of the design; the code is.
+
 ## 7. Testing and validation
 
 **Security controls, as reported by the AWS API (`aws s3api get-*`):**
@@ -417,6 +458,19 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 | 6 | Merge with no infrastructure changes | apply step skipped | plan exit code 0; apply step **skipped** in dev and prod | p6-31a, p6-31b |
 | 7 | Plan comment on a public pull request | no account ID | **0** 12-digit numbers in the comments | p6-12 |
 
+**Phase 7 drills, each run against the live pipeline:**
+
+| # | Drill | Expected | Actual | Evidence |
+| --- | --- | --- | --- | --- |
+| 1 | Console tag on the dev VPC | drift flagged | dev **red**, issue #9 opened | p7-11, p7-12 |
+| 2 | Console rule on the dev default security group | drift flagged | **missed** (blind spot); after the module fix, the next apply revoked it | p7-13, p7-16 |
+| 3 | Apply role adds a security-group rule | denied | `implicitDeny` (simulator) | p7-02 |
+| 4 | State lock held during a drift run | job fails, no issue | failed after the lock wait; **no issue** | p7-20, p7-21 |
+| 5 | Fake secret in a pull request | merge blocked | `gitleaks` failed; **merge blocked** | p7-22, p7-23b |
+| 6 | Merged change needing a missing permission | dev apply fails; prod doesn't start | 403 `UnauthorizedOperation`; prod **skipped**; nothing created | p7-27, p7-28, p7-29 |
+| 7 | Roll back the failed change | revert plans as no changes | **no changes**; apply run green | p7-30, p7-31 |
+| 8 | Destroy and rebuild dev | identical configuration | re-plan **no changes**; drift run green | p7-37, p7-38 |
+
 ## 8. Troubleshooting log
 
 | Symptom | Cause | Fix |
@@ -452,6 +506,12 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 | No workflow ran on PR #5 for hours (neither workflow, none awaiting approval) | A GitHub incident delayed event delivery (githubstatus.com) | Closed and reopened the PR to resend the event. If every workflow is missing, check githubstatus.com before debugging your own YAML |
 | Checkov wouldn't install locally (`ensurepip` missing) | Ubuntu lacked `python3.12-venv` | Installed the package, then ran Checkov from a virtual environment |
 | Screenshots saved as `name..png` | Windows added a second extension | Renamed before copying into the repository |
+| Drift run green although a rule had been added to the default security group | `ingress` / `egress` are optional + computed; when unset, Terraform adopts what exists and never reports it | Declared `ingress = []` / `egress = []` in the module; the next apply revoked the rule |
+| CI gitleaks log said only "leaks found: 1" | The job ran without `--verbose` | Added `--verbose` (kept `--redact`): rule, file, line and commit now show |
+| Two runs listed for one pull-request push | Two workflows trigger on `pull_request` (Terraform PR and the OIDC trust test) | Expected; only the Terraform PR checks are required |
+| IAM simulator said `explicitDeny` for an action the role should simply lack | No Region in the simulation; the Region-limiting SCP above the account denies it | Pass `aws:RequestedRegion=us-east-2` as context: the result became `implicitDeny` |
+| Apply summary said "changes applied (job status: failure)" on a denied apply | It used `job.status`, not the apply step's result | Summary now reads `steps.apply.outcome`: "changes applied" only on success, otherwise "APPLY FAILED" |
+| Tag search still listed the deleted default security group | The Resource Groups Tagging API index lags behind deletions | Confirmed with the EC2 API (`InvalidGroup.NotFound`); use the service's own API as the final check |
 
 ## 9. Security considerations
 
@@ -477,7 +537,9 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 - **Change control on `main`:** ruleset `protect-main` (no bypass, including for the owner) requires a pull request and 5 passing checks; force pushes and deletion are blocked. Prod deployments need a required reviewer's approval; environments accept deployments only from `main`.
 - **Supply chain:** third-party actions are pinned to full commit SHAs; Terraform and Checkov versions are pinned; gitleaks is checksum-verified; `terraform init -lockfile=readonly` refuses provider changes that aren't in the committed lock file. Workflow tokens default to `contents: read`; only jobs that need it get `id-token: write` or `pull-requests: write`.
 - **Security scanning:** Checkov scans Terraform and workflow files and gitleaks scans the full git history on every pull request; both are required checks. 13 Checkov findings are accepted inline, each with a reason and the lab that will review it (KMS encryption, multi-Region trail, cross-Region replication, access logging, flow logs, CloudWatch delivery, SNS, event notifications).
-- **Known gap (found in 6F, owner: Olaolu Ohiomoba; review in Phase 7):** the apply role can't create security groups (`ec2:CreateSecurityGroup` isn't allowed, so the PR #6 change would also have failed at apply), but it **can** add rules to existing ones (`ec2:AuthorizeSecurityGroupIngress`). An open rule on the VPC's default security group would pass IAM; today only the Checkov check would stop it. The network module manages only the default security group, with no rules, so it should never need to *add* a rule. Planned fix: remove `ec2:AuthorizeSecurityGroupIngress` / `Egress` from the apply role (laptop apply in `ci-identity`, then a no-change pipeline run to prove nothing broke), and add them back with resource conditions only when a lab needs them.
+- **Closed in Phase 7A (found in 6F):** the apply role could add rules to existing security groups (`ec2:AuthorizeSecurityGroupIngress`). It now has only the `Revoke*` actions: the pipeline can remove a rule (proven in 7C, when it revoked a console-added rule) but can't open one. Rules come back, scoped by condition, only when a lab needs them.
+- **Drift detection is a detective control:** a daily read-only plan of dev and prod. A console change is found within about a day and recorded as a GitHub issue; there is no real-time alerting yet (Lab 4). Only resources Terraform manages are compared; resources created outside Terraform are not seen.
+- **Known gap (owner: Olaolu Ohiomoba; review in Phase 8):** the AWS default VPC in us-east-2 still exists and is not managed by Terraform. Nothing uses it; removing or locking it down is planned.
 
 ## 10. Controls and compliance
 
@@ -519,6 +581,15 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | No embedded static authenticators (secret scanning) | IA-5(7) | gitleaks over the full history before going public and on every pull request | p6-01, p6-28 |
 | Supply chain integrity | SR-3, SI-7 | Actions pinned to commit SHAs; gitleaks checksum-verified; provider lock file read-only in CI | p6-28 |
 | Least privilege for workflow tokens | AC-6 | `contents: read` by default; OIDC and comment permissions only on the jobs that need them | p6-10 |
+| Automated verification of configuration (drift check) | CM-6(1), SI-4 | Daily read-only plan of dev and prod; drift opens a GitHub issue, which closes when clean | p7-06, p7-12, p7-18, p7-19 |
+| Baseline enforced, not just adopted | CM-2, CM-6 | Default security group declares no rules, so added rules show as drift and are revoked | p7-14, p7-16 |
+| Least privilege for CI (security groups) | AC-6 | Apply role can revoke but not authorize security-group rules | p7-02, p7-16 |
+| Least privilege proven in a live run | AC-6 | A merged change needing `ec2:CreateDhcpOptions` was denied; prod never started; nothing created | p7-27, p7-28 |
+| Audit of denied actions | AU-2, AU-12 | CloudTrail recorded the denied `CreateDhcpOptions` call with the pipeline role and source IP | p7-29 |
+| Configuration change control (rollback) | CM-3 | Failed change rolled back with a revert pull request through the same checks and approvals | p7-30, p7-31 |
+| Concurrent-change protection | CM-3 | A held state lock stops the drift job, which fails without raising a false drift issue | p7-20, p7-21 |
+| System recovery and reconstitution | CP-10, CM-2(2) | Dev destroyed and rebuilt from code with no manual steps; re-plan and drift run show no changes | p7-35, p7-37, p7-38 |
+| Recovery tested (no formal contingency plan in this lab) | CP-4 | The rebuild and every drill were run against the live environment and recorded | p7-33..p7-38b |
 
 **CIS AWS Foundations Benchmark alignment (Phase 4):** CloudTrail enabled (single-Region; deviation documented above), CloudTrail log file validation enabled, S3 Block Public Access at the account level, EBS default encryption enabled, and the default security group restricts all traffic. Not yet covered: VPC flow logs, CloudTrail encryption with KMS, CloudTrail integration with CloudWatch Logs.
 
@@ -531,6 +602,7 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | 4 | Two VPCs (subnets, route tables, internet gateways: no charge); one CloudTrail trail (first copy of management events: no charge); trail log bucket; account settings (no charge) | Estimated under $0.10/month, mostly log storage; no NAT gateway and no public IPv4 addresses, which are the usual hidden VPC costs |
 | 5 | IAM OIDC provider and roles (no charge); GitHub Actions minutes on a private repository (within the free monthly allowance) | $0.00 |
 | 6 | No new AWS resources (only tags added to existing VPC resources); GitHub Actions on a public repository (standard runners free); a few extra state and lock requests to S3 | Estimated $0.00 (S3 requests well under $0.01) |
+| 7 | No new billable resources: the drill's DHCP options set was never created; the dev network was destroyed and rebuilt (VPC resources have no charge); a daily drift run (free on a public repository); a few more CloudTrail events and S3 requests | Estimated $0.00 |
 
 See the [cost log](../../docs/cost-log.md).
 
@@ -538,6 +610,7 @@ See the [cost log](../../docs/cost-log.md).
 
 - Phases 1–2 created no AWS resources.
 - **Phase 4 resources are kept while Lab 1 continues** (they cost almost nothing, and the pipeline phases deploy to them). To remove them: `terraform destroy` in `envs/prod`, then `envs/dev`. For `envs/account`, decide first whether to keep the trail and the budget; the trail bucket must be emptied (all object versions) before it can be deleted.
+- **Phase 7:** the dev network was destroyed and rebuilt from code (7E). Removal was confirmed with the EC2 API, not only a tag search: the tagging index still listed the deleted default security group for a while. The drill branches were deleted after their pull requests closed; the 7D-2 resource was never created.
 - **Phase 5 identity is kept** (no cost; the pipelines use it). To remove: `terraform destroy` in `ci-identity/`, then delete the `AWS_ACCOUNT_ID` repository secret.
 - **The state bucket is intentionally kept**: it's shared infrastructure that every later lab's state will use, and it costs almost nothing.
 - To remove it at the very end of the portfolio: migrate or delete all state that uses it, remove `prevent_destroy`, empty every object version, then `terraform destroy` in `bootstrap/`.
@@ -569,7 +642,15 @@ See the [cost log](../../docs/cost-log.md).
 - Approve prod based on what dev did, even when nothing changed.
 - When no workflow runs at all, suspect GitHub before your own YAML: one bad file breaks one workflow, not all of them.
 - A scanner's value is the triage: fix what's real and cheap, accept the rest per rule and resource with a reason, never switch the scanner off.
+- Test the detector with a known change before trusting it: the drift check missed a security-group rule until "no rules" was declared, not just left unset.
+- A failure the developer can't read is only half a control: gitleaks blocked the secret but didn't say where until `--verbose`.
+- An error is not drift: alert on what changed, fail loudly on what broke, and never mix the two.
+- A green plan doesn't promise a green apply when plan and apply use different roles; `needs: dev` keeps a failed change out of prod.
+- A failing pipeline is not a reason to widen permissions: diagnose, then revert.
+- Give the IAM simulator the same context as the real call, or you may be looking at the wrong policy.
+- A status message must report what it claims to report: the apply summary used the job's status, not the apply's.
+- Infrastructure IDs are disposable; rebuilding from code is the proof that nothing important was done by hand.
 
 ## 14. Next
 
-Phase 7: drift detection and failure drills. A scheduled plan that flags differences between code and AWS, then deliberate breakages (a console change, a stuck state lock, a missing permission) diagnosed and recovered. Also planned: close the apply role's security-group rule gap (see Security).
+Phase 8: wrap-up. Narrow the plan role's `ReadOnlyAccess`; validate CloudTrail digest files; decide on the AWS default VPC and the OIDC trust-test workflow; check actual costs; final README, control matrix and evidence review.

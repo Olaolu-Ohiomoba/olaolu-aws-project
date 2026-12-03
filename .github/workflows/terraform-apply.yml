@@ -71,6 +71,7 @@ jobs:
           if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then exit 1; fi
 
       - name: terraform apply (only if the plan has changes)
+        id: apply
         if: steps.plan.outputs.exitcode == '2'
         run: |
           set -o pipefail
@@ -78,13 +79,16 @@ jobs:
 
       - name: Summary
         if: always()
+        # Report the apply step's own outcome. The old text used job.status and printed
+        # "changes applied (job status: failure)" when the apply was denied (found in 7D-2).
         env:
           EXITCODE: ${{ steps.plan.outputs.exitcode }}
-          APPLY: ${{ job.status }}
+          APPLY: ${{ steps.apply.outcome }}
         run: |
           case "$EXITCODE" in
             0) result="no changes, apply skipped" ;;
-            2) result="changes applied (job status: $APPLY)" ;;
+            2) if [ "$APPLY" = "success" ]; then result="changes applied"
+               else result="APPLY FAILED (apply step: $APPLY), see the terraform apply step"; fi ;;
             *) result="plan failed or did not run" ;;
           esac
           echo "### Terraform apply: \`dev\`: $result" >> "$GITHUB_STEP_SUMMARY"
@@ -133,6 +137,7 @@ jobs:
           if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then exit 1; fi
 
       - name: terraform apply (only if the plan has changes)
+        id: apply
         if: steps.plan.outputs.exitcode == '2'
         run: |
           set -o pipefail
@@ -140,13 +145,16 @@ jobs:
 
       - name: Summary
         if: always()
+        # Report the apply step's own outcome. The old text used job.status and printed
+        # "changes applied (job status: failure)" when the apply was denied (found in 7D-2).
         env:
           EXITCODE: ${{ steps.plan.outputs.exitcode }}
-          APPLY: ${{ job.status }}
+          APPLY: ${{ steps.apply.outcome }}
         run: |
           case "$EXITCODE" in
             0) result="no changes, apply skipped" ;;
-            2) result="changes applied (job status: $APPLY)" ;;
+            2) if [ "$APPLY" = "success" ]; then result="changes applied"
+               else result="APPLY FAILED (apply step: $APPLY), see the terraform apply step"; fi ;;
             *) result="plan failed or did not run" ;;
           esac
           echo "### Terraform apply: \`prod\`: $result" >> "$GITHUB_STEP_SUMMARY"

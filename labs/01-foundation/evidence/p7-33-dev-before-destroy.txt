@@ -1,0 +1,49 @@
+Lab 1 Phase 7E: dev network BEFORE destroy (read-only, laptop, 2026-12-03). Account ID redacted.
+
+$ terraform state list   (envs/dev)
+module.network.data.aws_availability_zones.available
+module.network.aws_default_security_group.this
+module.network.aws_internet_gateway.this
+module.network.aws_route_table.private
+module.network.aws_route_table.public
+module.network.aws_route_table_association.private[0]
+module.network.aws_route_table_association.private[1]
+module.network.aws_route_table_association.public[0]
+module.network.aws_route_table_association.public[1]
+module.network.aws_subnet.private[0]
+module.network.aws_subnet.private[1]
+module.network.aws_subnet.public[0]
+module.network.aws_subnet.public[1]
+module.network.aws_vpc.this
+-> 13 managed resources + 1 data source
+
+AWS (us-east-2):
+vpc-0a31f77e5e278fa19	10.10.0.0/16	available
+subnet-0c9ff8156c849724a	10.10.0.0/24	us-east-2a
+subnet-0785f953844d963fc	10.10.1.0/24	us-east-2b
+subnet-003950eed9a6b963f	10.10.10.0/24	us-east-2a
+subnet-099e241debf100200	10.10.11.0/24	us-east-2b
+igw-00892a7cba5d65647
+rtb-0de36ac1e0993567d	False
+rtb-0c302524f8110a68b	False
+rtb-01db0e3a1669c515e	True
+security groups (id, name, ingress rules, egress rules):
+sg-089196d470106436d	default	0	0
+network interfaces in VPC: 0   VPC endpoints: 0   (nothing outside Terraform blocks the destroy)
+prod VPC vpc-08475e8b4bd9b4976: available (not touched by 7E)
+
+$ terraform plan -destroy -out=tfplan
+  # module.network.aws_default_security_group.this will be destroyed
+  # module.network.aws_internet_gateway.this will be destroyed
+  # module.network.aws_route_table.private will be destroyed
+  # module.network.aws_route_table.public will be destroyed
+  # module.network.aws_route_table_association.private[0] will be destroyed
+  # module.network.aws_route_table_association.private[1] will be destroyed
+  # module.network.aws_route_table_association.public[0] will be destroyed
+  # module.network.aws_route_table_association.public[1] will be destroyed
+  # module.network.aws_subnet.private[0] will be destroyed
+  # module.network.aws_subnet.private[1] will be destroyed
+  # module.network.aws_subnet.public[0] will be destroyed
+  # module.network.aws_subnet.public[1] will be destroyed
+  # module.network.aws_vpc.this will be destroyed
+Plan: 0 to add, 0 to change, 13 to destroy.

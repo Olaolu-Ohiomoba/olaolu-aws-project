@@ -1,0 +1,22 @@
+Lab 1 Phase 7D-2: AccessDenied drill, diagnosis (read-only, run 2026-12-03 from the laptop session)
+Pipeline run: Terraform apply 47209026687 (push to main 91ac94e, PR #13). Account ID redacted.
+
+1) Who am I (laptop session used for diagnosis)
+$ aws sts get-caller-identity --query Arn --output text
+arn:aws:sts::<account-id>:assumed-role/AccountFullAccessRole/<session>
+
+2) Was anything created? (expect nothing before "end")
+$ aws ec2 describe-dhcp-options --filters Name=tag:Name,Values=olaolu-dev-7d2-accessdenied-drill \
+    --query 'DhcpOptions[].DhcpOptionsId' --output text; echo "end"
+end
+-> No DHCP options set exists. The denied call created nothing; no cleanup needed.
+
+3) CloudTrail: the denied API call (eventTime, errorCode, caller, source IP)
+$ aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=CreateDhcpOptions \
+    --max-results 3 --query 'Events[].CloudTrailEvent' --output text | python3 -c '... print selected fields ...'
+2026-12-03T21:40:25Z Client.UnauthorizedOperation arn:aws:sts::<account-id>:assumed-role/olaolu-gha-apply/GitHubActions 40.124.102.133
+-> One denied call, at the time of the dev apply step (job 21:40:00-21:40:28Z), made by the
+   pipeline's apply role via OIDC (session name GitHubActions), from a GitHub-hosted runner IP.
+   The audit trail records denied attempts, not only successful changes (AU-2 / AU-12).
+
+Conclusion: implicit deny ("no identity-based policy allows"), no partial resource, state unchanged.
