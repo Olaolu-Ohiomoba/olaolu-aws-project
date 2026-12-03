@@ -1,0 +1,48 @@
+# p7-14: local plans after declaring ingress = [] / egress = [] on the default SG (modules/network), 2026-12-03T16:29Z; read-only, account ID redacted
+
+## envs/dev (exit code 2 = changes)
+Terraform will perform the following actions:
+
+  # module.network.aws_default_security_group.this will be updated in-place
+  ~ resource "aws_default_security_group" "this" {
+        id                     = "sg-089196d470106436d"
+      ~ ingress                = [
+          - {
+              - cidr_blocks      = [
+                  - "10.10.0.0/16",
+                ]
+              - description      = "7C drift drill - remove"
+              - from_port        = 443
+              - ipv6_cidr_blocks = []
+              - prefix_list_ids  = []
+              - protocol         = "tcp"
+              - security_groups  = []
+              - self             = false
+              - to_port          = 443
+            },
+        ]
+        name                   = "default"
+        tags                   = {
+            "Name" = "olaolu-dev-default-sg-locked"
+        }
+        # (9 unchanged attributes hidden)
+    }
+
+  # module.network.aws_vpc.this will be updated in-place
+  ~ resource "aws_vpc" "this" {
+        id                                   = "vpc-0a31f77e5e278fa19"
+      ~ tags                                 = {
+          - "DriftTest" = "console" -> null
+            "Name"      = "olaolu-dev-vpc"
+        }
+      ~ tags_all                             = {
+          - "DriftTest"   = "console" -> null
+            # (7 unchanged elements hidden)
+        }
+        # (20 unchanged attributes hidden)
+    }
+
+Plan: 0 to add, 2 to change, 0 to destroy.
+
+## envs/prod (exit code 0)
+No changes. Your infrastructure matches the configuration.

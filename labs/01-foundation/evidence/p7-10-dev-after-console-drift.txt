@@ -1,0 +1,10 @@
+# p7-10: state AFTER the 7C console changes (2026-12-03T15:43Z); read-only AWS CLI
+
+## dev VPC vpc-0a31f77e5e278fa19: DriftTest tag
+DriftTest	console
+
+## dev default SG sg-089196d470106436d: inbound rules
+tcp	443	443	10.10.0.0/16	7C drift drill - remove
+
+## prod (control): DriftTest tag on olaolu-prod-vpc (empty = none), default SG inbound rule count
+sg-01f1c9034634fcb6d	0

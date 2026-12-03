@@ -1,0 +1,27 @@
+# p7-07: PR #8 merged; first Terraform drift run (manual, main): no drift, no issue; no apply run. Public GitHub API, 2026-12-03T15:18Z
+
+## PR #8
+head phase7-drift a44bd51 | merged True 2026-12-03T15:12:46Z | merge commit a3e076f
+
+## Workflow runs on main (newest first): drift run present, no Terraform apply run for a3e076f
+  47136259264 Terraform drift workflow_dispatch a3e076f success 2026-12-03T15:15:04Z
+  46991326444 Terraform apply push 49a4bbe success 2026-12-02T23:05:23Z
+  46912876653 Terraform apply push 231aeb9 success 2026-12-02T15:18:01Z
+  46906958963 Terraform apply push d22afc9 success 2026-12-02T14:48:39Z
+
+## Run 47136259264 jobs and steps
+  drift (prod) success
+      AWS credentials (OIDC, read-only plan role) success
+      terraform init success
+      terraform plan (drift check) success
+      Open, update or close the drift issue success
+  drift (dev) success
+      AWS credentials (OIDC, read-only plan role) success
+      terraform init success
+      terraform plan (drift check) success
+      Open, update or close the drift issue success
+
+## Issues (excluding PRs)
+  none
+
+Reading: the AWS credentials step succeeded = token with sub environment:drift accepted by olaolu-gha-plan. The issue step runs only for plan exit code 0 or 2, and exit 2 opens an issue and fails the job: step success + no issue = exit code 0 (no drift).
