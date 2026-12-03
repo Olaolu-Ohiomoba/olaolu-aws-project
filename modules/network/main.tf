@@ -96,5 +96,13 @@ resource "aws_route_table_association" "private" {
 # Take control of the VPC's default security group and remove all its rules.
 resource "aws_default_security_group" "this" {
   vpc_id = aws_vpc.this.id
-  tags   = { Name = "${var.name}-default-sg-locked" }
+
+  # "No rules" must be declared, not just left unset: ingress/egress are optional + computed,
+  # so when they are omitted Terraform adopts whatever rules exist and never reports drift.
+  # Empty lists make "no rules" the desired state: a rule added in the console shows as drift
+  # and the next apply revokes it (found in Lab 1 Phase 7C).
+  ingress = []
+  egress  = []
+
+  tags = { Name = "${var.name}-default-sg-locked" }
 }
