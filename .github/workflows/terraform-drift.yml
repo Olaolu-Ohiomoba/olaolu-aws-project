@@ -1,0 +1,138 @@
+name: Terraform drift
+
+# Detects drift: live AWS no longer matching the code on main (e.g. a console change).
+#   drift (dev)  -> terraform plan with the read-only plan role, in GitHub environment "drift"
+#   drift (prod) -> same for prod
+# Exit code 0 = no drift: green run; an open drift issue for that environment is commented and closed.
+# Exit code 2 = drift: red run (failure email) + one open issue per environment with the redacted plan.
+# Never applies anything: repairs go through a pull request (or re-apply) and the prod approval.
+# The "drift" environment allows main only, so only merged workflow code can get the AWS token.
+on:
+  schedule:
+    - cron: "17 6 * * *"   # daily 06:17 UTC (off the hour: scheduled runs on the hour are often delayed)
+  workflow_dispatch:       # "Run workflow" button, for drills
+
+permissions:
+  contents: read
+
+# One drift check at a time; never cancel one halfway (it may hold the state lock).
+concurrency:
+  group: terraform-drift
+  cancel-in-progress: false
+
+env:
+  TF_VERSION: 1.17.2
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  drift:
+    name: drift (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    environment: drift      # puts "environment:drift" in the OIDC sub; main only (7B-1)
+    permissions:
+      contents: read
+      id-token: write       # request the GitHub OIDC token for AWS
+      issues: write         # open / update / close the drift issue
+    strategy:
+      fail-fast: false      # drift in dev must not cancel the prod check
+      matrix:
+        env: [dev, prod]
+    defaults:
+      run:
+        working-directory: labs/01-foundation/envs/${{ matrix.env }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: AWS credentials (OIDC, read-only plan role)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/olaolu-gha-plan
+          aws-region: us-east-2
+
+      - name: terraform init
+        run: terraform init -lockfile=readonly
+
+      - name: terraform plan (drift check)
+        id: plan
+        run: |
+          set +e
+          terraform plan -no-color -detailed-exitcode -lock-timeout=120s > plan.txt 2>&1
+          code=$?
+          set -e
+          # Redact 12-digit account IDs before anything is printed or posted (issues are public).
+          sed -E 's/\b[0-9]{12}\b/<account-id>/g' plan.txt > plan-redacted.txt
+          cat plan-redacted.txt
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          # 0 = no drift, 2 = drift; anything else = the check itself failed
+          if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then exit 1; fi
+
+      - name: Open, update or close the drift issue
+        if: steps.plan.outputs.exitcode == '0' || steps.plan.outputs.exitcode == '2'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ENV_NAME: ${{ matrix.env }}
+          EXITCODE: ${{ steps.plan.outputs.exitcode }}
+          PLAN_FILE: labs/01-foundation/envs/${{ matrix.env }}/plan-redacted.txt
+        with:
+          script: |
+            const fs = require('fs');
+            const envName = process.env.ENV_NAME;
+            const drift = process.env.EXITCODE === '2';
+            const marker = `<!-- terraform-drift:${envName} -->`;
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const now = new Date().toISOString();
+
+            // Find this environment's open drift issue (opened by this workflow, identified by the hidden marker).
+            const open = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo, state: 'open', creator: 'github-actions[bot]', per_page: 100,
+            });
+            const existing = open.find(i => !i.pull_request && (i.body || '').includes(marker));
+
+            if (drift) {
+              let plan = fs.readFileSync(process.env.PLAN_FILE, 'utf8');
+              const max = 60000; // GitHub body limit is 65,536 characters
+              if (plan.length > max) plan = plan.slice(0, max) + '\n... (truncated: full plan is in the run log)';
+              const details = [
+                `Drift detected in \`${envName}\` at ${now} ([run log](${runUrl})).`,
+                '',
+                'AWS no longer matches the code on `main`. Decide: revert the manual change (re-apply the code), or update the code to match and merge a pull request.',
+                '',
+                '<details><summary>Show plan</summary>',
+                '',
+                '```',
+                plan,
+                '```',
+                '</details>',
+              ].join('\n');
+              if (existing) {
+                await github.rest.issues.createComment({ ...context.repo, issue_number: existing.number, body: details });
+                core.info(`Drift still present: commented on issue #${existing.number}`);
+              } else {
+                const created = await github.rest.issues.create({
+                  ...context.repo,
+                  title: `Drift detected: ${envName}`,
+                  body: `${marker}\n${details}`,
+                });
+                core.info(`Opened drift issue #${created.data.number}`);
+              }
+              core.setFailed(`Drift detected in ${envName}`);
+            } else if (existing) {
+              await github.rest.issues.createComment({
+                ...context.repo, issue_number: existing.number,
+                body: `No drift detected in \`${envName}\` at ${now} ([run log](${runUrl})). Closing.`,
+              });
+              await github.rest.issues.update({ ...context.repo, issue_number: existing.number, state: 'closed', state_reason: 'completed' });
+              core.info(`Drift resolved: closed issue #${existing.number}`);
+            } else {
+              core.info(`No drift in ${envName}`);
+            }

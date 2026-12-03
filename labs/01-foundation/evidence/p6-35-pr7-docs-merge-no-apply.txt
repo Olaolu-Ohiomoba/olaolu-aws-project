@@ -1,0 +1,35 @@
+# p6-35: PR #7 (docs only) merged; apply workflow did NOT run (paths filter)
+# Source: public GitHub REST API, queried 2026-12-03T13:52:21Z
+
+## PR #7
+head phase6-docs 9ad1253 | merged True 2026-12-03T13:51:19Z | merge commit e35d532
+
+## Required checks on head 9ad1253
+  plan (dev) success
+  plan (prod) success
+  checkov success
+  gitleaks success
+  fmt-validate success
+  trust-test success
+
+## Files changed (no paths matching the apply workflow filter)
+  README.md
+  docs/compliance/control-matrix.md
+  docs/cost-log.md
+  labs/01-foundation/README.md
+  labs/01-foundation/evidence/p6-27b-githubstatus-incident.png
+  labs/01-foundation/evidence/p6-28-pr5-security-checks-green.png
+  labs/01-foundation/evidence/p6-29-ruleset-required-checks-5.png
+  labs/01-foundation/evidence/p6-29b-required-checks-api.txt
+  labs/01-foundation/evidence/p6-31-apply-run-6e-dev-prod.png
+  labs/01-foundation/evidence/p6-31a-dev-plan-no-changes.png
+  labs/01-foundation/evidence/p6-31b-apply-run-6e-api.txt
+  labs/01-foundation/evidence/p6-32-insecure-pr-merge-blocked.png
+  labs/01-foundation/evidence/p6-33-checkov-ckv-aws-24-log.png
+  labs/01-foundation/evidence/p6-33b-insecure-pr-blocked-api.txt
+  labs/01-foundation/evidence/p6-34-insecure-pr-closed-unmerged.png
+
+## Latest 'Terraform apply' runs on main (none for e35d532)
+  46991326444 Terraform apply 49a4bbe success 2026-12-02T23:05:23Z
+  46912876653 Terraform apply 231aeb9 success 2026-12-02T15:18:01Z
+  46906958963 Terraform apply d22afc9 success 2026-12-02T14:48:39Z

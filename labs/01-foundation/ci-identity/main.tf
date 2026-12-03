@@ -26,7 +26,10 @@ data "aws_iam_policy_document" "apply_permissions" {
       "ec2:CreateRouteTable", "ec2:DeleteRouteTable",
       "ec2:AssociateRouteTable", "ec2:DisassociateRouteTable", "ec2:ReplaceRouteTableAssociation",
       "ec2:CreateRoute", "ec2:DeleteRoute", "ec2:ReplaceRoute",
-      "ec2:AuthorizeSecurityGroupIngress", "ec2:AuthorizeSecurityGroupEgress",
+      # Revoke only: the network module manages the default security group with no rules,
+      # so the pipeline may remove rules (e.g. drift added in the console) but never add them.
+      # Authorize* was removed in Phase 7A (known gap found in 6F). Add it back, scoped with
+      # resource conditions, only when a lab needs workload security groups.
       "ec2:RevokeSecurityGroupIngress", "ec2:RevokeSecurityGroupEgress",
       "ec2:CreateTags", "ec2:DeleteTags",
     ]
@@ -76,8 +79,10 @@ module "github_oidc" {
 
   roles = {
     "olaolu-gha-plan" = {
-      description         = "GitHub Actions: read-only terraform plan from pull requests"
-      subjects            = ["pull_request"]
+      description = "GitHub Actions: read-only terraform plan from pull requests and the drift check"
+      # environment:drift = the scheduled drift-detection workflow (Phase 7B). The GitHub
+      # environment allows deployments from main only, so only merged workflow code gets this token.
+      subjects            = ["pull_request", "environment:drift"]
       managed_policy_arns = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
       inline_policy_json  = data.aws_iam_policy_document.plan_state_lock.json
     }

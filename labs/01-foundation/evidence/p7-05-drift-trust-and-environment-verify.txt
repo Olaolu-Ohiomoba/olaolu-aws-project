@@ -1,0 +1,26 @@
+# p7-05: plan role trusts environment:drift; GitHub environment drift = main only, no bypass (2026-12-03T14:53Z); account ID redacted
+
+## terraform apply tfplan (ci-identity, laptop)
+module.github_oidc.aws_iam_role.this["olaolu-gha-plan"]: Modifications complete after 0s [id=olaolu-gha-plan]
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+
+## re-plan
+No changes. Your infrastructure matches the configuration.
+exit code: 0
+
+## aws iam get-role olaolu-gha-plan: trust conditions
+{
+    "StringEquals": {
+        "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+        "token.actions.githubusercontent.com:sub": [
+            "repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:pull_request",
+            "repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:environment:drift"
+        ]
+    }
+}
+
+## GitHub API: environments/drift
+name: drift | can_admins_bypass: False | deployment_branch_policy: {'protected_branches': False, 'custom_branch_policies': True} | protection rules: ['branch_policy'] | updated_at: 2026-12-03T14:49:55Z
+branch policies: [('main', 'branch')]
+
+No required_reviewers rule: intended (scheduled read-only check).

@@ -1,0 +1,35 @@
+# p7-03: ci-identity plan - plan role also trusts environment:drift (laptop, 2026-12-03T14:44Z); account ID redacted
+
+Terraform will perform the following actions:
+
+  # module.github_oidc.aws_iam_role.this["olaolu-gha-plan"] will be updated in-place
+  ~ resource "aws_iam_role" "this" {
+      ~ assume_role_policy    = jsonencode(
+          ~ {
+              ~ Statement = [
+                  ~ {
+                      ~ Condition = {
+                          ~ StringEquals = {
+                              ~ "token.actions.githubusercontent.com:sub" = "repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:pull_request" -> [
+                                  + "repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:pull_request",
+                                  + "repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:environment:drift",
+                                ]
+                                # (1 unchanged attribute hidden)
+                            }
+                        }
+                        # (4 unchanged attributes hidden)
+                    },
+                ]
+                # (1 unchanged attribute hidden)
+            }
+        )
+      ~ description           = "GitHub Actions: read-only terraform plan from pull requests" -> "GitHub Actions: read-only terraform plan from pull requests and the drift check"
+        id                    = "olaolu-gha-plan"
+        name                  = "olaolu-gha-plan"
+        tags                  = {}
+        # (10 unchanged attributes hidden)
+
+        # (1 unchanged block hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
