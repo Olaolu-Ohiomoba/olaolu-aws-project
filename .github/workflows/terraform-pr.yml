@@ -98,9 +98,11 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - name: gitleaks (full history, findings redacted)
+        # --verbose prints each finding (rule, file, line, commit) so the author knows what to fix;
+        # --redact keeps the secret itself out of the public log (shown as REDACTED). Added in 7D-3.
         run: |
           gitleaks version
-          gitleaks git . --redact --no-banner
+          gitleaks git . --redact --verbose --no-banner
 
   plan:
     name: plan (${{ matrix.env }})
