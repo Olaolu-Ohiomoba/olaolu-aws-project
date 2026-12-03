@@ -1,0 +1,69 @@
+# p7-01: ci-identity plan - remove ec2:AuthorizeSecurityGroup* from olaolu-gha-apply (laptop, 2026-12-03T14:34Z)
+# Command: terraform plan -out=tfplan (labs/01-foundation/ci-identity); account ID redacted
+
+data.aws_iam_policy_document.plan_state_lock: Reading...
+module.github_oidc.aws_iam_openid_connect_provider.github: Refreshing state... [id=arn:aws:iam::XXXXXXXXXXXX:oidc-provider/token.actions.githubusercontent.com]
+data.aws_iam_policy_document.apply_permissions: Reading...
+data.aws_iam_policy_document.plan_state_lock: Read complete after 0s [id=2732638161]
+data.aws_iam_policy_document.apply_permissions: Read complete after 0s [id=2750207511]
+module.github_oidc.data.aws_iam_policy_document.trust["olaolu-gha-plan"]: Reading...
+module.github_oidc.data.aws_iam_policy_document.trust["olaolu-gha-apply"]: Reading...
+module.github_oidc.data.aws_iam_policy_document.trust["olaolu-gha-plan"]: Read complete after 0s [id=1126903659]
+module.github_oidc.data.aws_iam_policy_document.trust["olaolu-gha-apply"]: Read complete after 0s [id=924141499]
+module.github_oidc.aws_iam_role.this["olaolu-gha-plan"]: Refreshing state... [id=olaolu-gha-plan]
+module.github_oidc.aws_iam_role.this["olaolu-gha-apply"]: Refreshing state... [id=olaolu-gha-apply]
+module.github_oidc.aws_iam_role_policy_attachment.managed["olaolu-gha-plan|arn:aws:iam::aws:policy/ReadOnlyAccess"]: Refreshing state... [id=olaolu-gha-plan/arn:aws:iam::aws:policy/ReadOnlyAccess]
+module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-plan"]: Refreshing state... [id=olaolu-gha-plan:olaolu-gha-plan-inline]
+module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-apply"]: Refreshing state... [id=olaolu-gha-apply:olaolu-gha-apply-inline]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  ~ update in-place
+
+Terraform will perform the following actions:
+
+  # module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-apply"] will be updated in-place
+  ~ resource "aws_iam_role_policy" "inline" {
+        id          = "olaolu-gha-apply:olaolu-gha-apply-inline"
+        name        = "olaolu-gha-apply-inline"
+      ~ policy      = jsonencode(
+          ~ {
+              ~ Statement = [
+                  ~ {
+                      ~ Action    = [
+                            # (19 unchanged elements hidden)
+                            "ec2:CreateInternetGateway",
+                          - "ec2:AuthorizeSecurityGroupIngress",
+                          - "ec2:AuthorizeSecurityGroupEgress",
+                            "ec2:AttachInternetGateway",
+                            # (1 unchanged element hidden)
+                        ]
+                        # (4 unchanged attributes hidden)
+                    },
+                    {
+                        Action    = "ec2:Describe*"
+                        Condition = {
+                            StringEquals = {
+                                "aws:RequestedRegion" = "us-east-2"
+                            }
+                        }
+                        Effect    = "Allow"
+                        Resource  = "*"
+                        Sid       = "ReadEc2"
+                    },
+                    # (3 unchanged elements hidden)
+                ]
+                # (1 unchanged attribute hidden)
+            }
+        )
+        # (2 unchanged attributes hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to: tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "tfplan"

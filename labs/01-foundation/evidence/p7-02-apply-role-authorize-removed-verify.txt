@@ -1,0 +1,19 @@
+# p7-02: apply + verification - ec2:AuthorizeSecurityGroup* removed from olaolu-gha-apply (2026-12-03T14:37Z); account ID redacted
+
+## terraform apply tfplan (ci-identity, laptop)
+module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-apply"]: Modifications complete after 0s [id=olaolu-gha-apply:olaolu-gha-apply-inline]
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed.
+
+## terraform plan -detailed-exitcode (after apply)
+No changes. Your infrastructure matches the configuration.
+exit code: 0
+
+## aws iam simulate-principal-policy, role olaolu-gha-apply, aws:RequestedRegion=us-east-2
+ec2:AuthorizeSecurityGroupIngress	implicitDeny
+ec2:AuthorizeSecurityGroupEgress	implicitDeny
+ec2:RevokeSecurityGroupIngress	allowed
+ec2:RevokeSecurityGroupEgress	allowed
+ec2:CreateVpc	allowed
+ec2:CreateSecurityGroup	implicitDeny
+
+Expected: Authorize* implicitDeny (removed); Revoke* allowed (kept, repairs drift); CreateVpc allowed (no regression); CreateSecurityGroup implicitDeny (never granted).
