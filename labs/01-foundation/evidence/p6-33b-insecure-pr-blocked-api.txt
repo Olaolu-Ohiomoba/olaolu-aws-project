@@ -1,0 +1,18 @@
+# p6-33b: PR #6 (deliberate insecure change, SSH 0.0.0.0/0) blocked by the required checkov check (public API, 2026-12-02T23:39:46Z)
+PR #6 open | head phase6-insecure-test f8d176e | merged_at None | mergeable_state unstable
+## check runs at f8d176e
+   plan (prod)    success
+   plan (dev)     success
+   gitleaks       success
+   checkov        failure
+   fmt-validate   success
+   trust-test     success
+## required checks on main (ruleset protect-main)
+   fmt-validate, plan (dev), plan (prod), checkov, gitleaks
+## plan comments
+   <!-- terraform-plan:prod --> | No changes.
+   <!-- terraform-plan:dev --> | Plan: 1 to add, 0 to change, 0 to destroy
+## checkov findings (from job log, see p6-33 screenshot)
+   CKV_AWS_24  FAILED aws_security_group.insecure_ssh_test (SSH ingress from 0.0.0.0/0)
+   CKV2_AWS_5  FAILED aws_security_group.insecure_ssh_test (SG not attached)
+   terraform: Passed 115, Failed 2, Skipped 13; exit code 1

@@ -1,6 +1,6 @@
 # Lab 1: Terraform Foundation and Keyless CI/CD
 
-> **Status: in progress.** Phases 1–5 complete: account security, workstation setup, Terraform remote state in S3, reusable modules deploying dev and prod networks plus an account-wide security baseline, and keyless CI identity (GitHub OIDC with least-privilege plan and apply roles). Next: the GitHub Actions pipelines, then drift detection and failure drills.
+> **Status: in progress.** Phases 1–6 complete: account security, workstation setup, Terraform remote state in S3, reusable modules deploying dev and prod networks plus an account-wide security baseline, keyless CI identity (GitHub OIDC with least-privilege plan and apply roles), and GitHub Actions pipelines (pull-request checks with security scans; apply on merge, dev automatically and prod after approval). Next: drift detection and failure drills.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
@@ -16,6 +16,9 @@
   - All three environments (account, dev, prod) plan as **no changes** against AWS.
   - **Keyless CI:** GitHub Actions assumes AWS roles through OIDC with **no stored AWS keys**. A pull-request workflow obtained temporary credentials as `olaolu-gha-plan`; every disallowed combination (wrong role, branch push) was **denied**.
   - Least privilege proven with **11 of 11 IAM policy-simulator tests**: the apply role can manage only VPC networking in us-east-2 and only the dev/prod state files.
+  - **Pipelines:** every pull request runs 5 required checks (format/validate, plan dev, plan prod, Checkov, gitleaks) and gets a redacted plan comment per environment; nothing reaches `main` without a pull request.
+  - **Real change delivered through the pipeline:** a tag change planned as **0 to add, 9 to change, 0 to destroy** per environment; dev applied automatically, prod waited for approval. AWS showed prod at **0 of 9** tagged before approval and **9 of 9** after.
+  - **Gates proven by breaking them:** a formatting error and a deliberate SSH-open-to-the-internet security group were both **blocked from merging**; the insecure change never reached AWS.
 
 ## 2. Why this lab: the problem and the evidence
 
@@ -46,7 +49,7 @@ flowchart LR
         BUD["Budget alert<br/>$10 / month"]
     end
 
-    GH["GitHub repo<br/>olaolu-aws-project (private)<br/>sign-in via Google + 2FA"]
+    GH["GitHub repo<br/>olaolu-aws-project (public since Phase 6)<br/>sign-in via Google + 2FA"]
 
     P --> U
     U -- "aws login" --> STS
@@ -126,10 +129,51 @@ flowchart LR
 
 The identity roots (`bootstrap`, `envs/account`, `ci-identity`) are applied only from the laptop; the pipeline can never change its own permissions.
 
+**Phase 6: pipelines.** A change reaches AWS only through a pull request that passes five required checks, then a merge to `main`. Dev applies automatically; prod waits for a human approval and runs only if dev succeeded.
+
+```mermaid
+flowchart LR
+    BR["Feature branch"] --> PR["Pull request into main"]
+
+    subgraph CHECKS["Terraform PR workflow: 5 required checks"]
+        FV["fmt-validate<br/>no AWS access"]
+        CK["checkov<br/>Terraform + workflow scan"]
+        GL["gitleaks<br/>full-history secret scan"]
+        PD["plan (dev)<br/>olaolu-gha-plan (read-only)"]
+        PP["plan (prod)<br/>olaolu-gha-plan (read-only)"]
+    end
+
+    PR --> FV
+    PR --> CK
+    PR --> GL
+    FV --> PD
+    FV --> PP
+    PD -. "redacted plan comment" .-> PR
+    PP -. "redacted plan comment" .-> PR
+
+    RS{"Ruleset protect-main<br/>all 5 checks green?<br/>no bypass"}
+    CHECKS --> RS
+    RS -- "no" --> BLK["Merge blocked"]
+    RS -- "yes: merge commit" --> MAIN["main"]
+
+    subgraph APPLY["Terraform apply workflow"]
+        AD["apply (dev)<br/>environment dev<br/>automatic"]
+        APR["Required reviewer<br/>approves prod"]
+        AP["apply (prod)<br/>environment prod"]
+    end
+
+    MAIN --> AD
+    AD -- "only if dev succeeded" --> APR --> AP
+    AD -- "olaolu-gha-apply" --> AWSD["dev VPC"]
+    AP -- "olaolu-gha-apply" --> AWSP["prod VPC"]
+```
+
 **Repository layout:**
 ```
 .github/workflows/
-└── oidc-trust-test.yml             # proves the role trust from GitHub's side
+├── oidc-trust-test.yml             # proves the role trust from GitHub's side (Phase 5)
+├── terraform-pr.yml                # pull requests: fmt/validate, plan dev+prod, checkov, gitleaks
+└── terraform-apply.yml             # merge to main: apply dev, then prod after approval
 modules/                            # reusable; later labs use them too
 ├── network/                        # VPC, subnets, route tables, locked default SG
 ├── account-baseline/               # CloudTrail + log bucket, EBS default encryption, S3 BPA
@@ -187,8 +231,18 @@ labs/01-foundation/
 | Immutable subject format (`owner@ID/repo@ID`) | IDs are never reused, so a deleted or renamed repo's name can't be claimed to assume the roles | Two numeric IDs to look up; they are public |
 | Plan role: `ReadOnlyAccess` plus write only to `*.tflock` objects | `terraform plan` can read everything it manages and take the state lock, but can change nothing | Pull-request plans can also read state (accepted risk, see Security) |
 | Apply role: custom least-privilege policy instead of `PowerUserAccess` | Can manage only VPC networking in us-east-2 and only the dev/prod state files; can't touch IAM, CloudTrail, other state, or launch compute | A missing permission will show up as `AccessDenied` in the pipeline and must be added deliberately |
-| Apply role trusts GitHub environments `dev` and `prod` | Environments can require approval and restrict deployment to `main` | On GitHub Free, environments aren't available for private repositories (see Next) |
+| Apply role trusts GitHub environments `dev` and `prod` | Environments can require approval and restrict deployment to `main` | Needed a public repository on GitHub Free (decided below) |
 | Account ID kept in a GitHub secret, not in workflow files | GitHub masks secret values in logs | One setting to maintain |
+| Repository made **public** in Phase 6A, after a full-history scan | On GitHub Free, environments, required reviewers and rulesets work only on public repositories | Everything ever committed is published: gitleaks runs before every push and as a required check |
+| Ruleset `protect-main`: pull request required, 0 approvals, merge commits only, no force pushes or deletions, **empty bypass list** | Even the owner can't push straight to `main` or skip a failing check | A sole maintainer can't approve their own pull request, so the human gate sits on the prod environment instead |
+| Five required status checks, including the `fmt-validate` gate job | A merge needs every check green; requiring the gate job keeps the merge blocked even when the plan jobs are skipped | Every required check must run on every pull request (no path filters on the PR workflow) |
+| Redact 12-digit numbers in the job before posting the plan comment | GitHub masks secrets in logs, but not in text a workflow posts through the API | The `sed` step must stay in front of every output |
+| Apply job: `plan -out=tfplan`, then `apply tfplan`, skipped when the plan shows no changes | Applies exactly the plan that ran in that job; no empty applies | The approver sees the pull request's plan, not the apply job's own plan (the job starts only after approval) |
+| Prod `needs` dev; prod environment has a required reviewer and admin bypass off | A change is proven in dev before prod, and prod changes need a person's decision | Prod runs wait until someone approves |
+| Apply runs queue and are never cancelled midway (`cancel-in-progress: false`) | A cancelled apply can leave AWS and state half-updated | A second merge waits for the first apply |
+| Third-party actions pinned to full commit SHAs | A moved or hijacked tag can't change the code that runs with AWS credentials | Updates are manual (look up the new SHA) |
+| Checkov and gitleaks installed directly (pinned version; gitleaks SHA-256 checked), not through marketplace actions | Fewer third-party actions in the credential path | A few more lines of workflow |
+| Checkov findings either fixed or skipped **inline, per resource, with a written reason and review lab** | The scanner stays strict for new code; every exception is visible in review | 13 accepted findings to revisit in later labs |
 
 ## 5. Prerequisites
 
@@ -260,6 +314,23 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 | 5D | Least-privilege apply role; 11 IAM policy-simulator tests | **2 to add**, plan role unchanged; **11/11** allowed/denied as intended | [p5-05](evidence/p5-05-apply-role-plan.txt), [p5-06](evidence/p5-06-apply-role-apply.txt), [p5-07](evidence/p5-07-role-permission-tests.txt), [p5-07b](evidence/p5-07b-region-deny-source.txt) |
 | 5E | GitHub workflow `oidc-trust-test.yml` on a pull request and a branch push | First PR run failed (plan role denied) → found GitHub's immutable `sub` format → fixed trust (**0 add, 2 change, 0 destroy**) → both runs green | [p5-08](evidence/p5-08-trust-fix-plan.txt), [p5-09](evidence/p5-09-trust-fix-apply.txt), [p5-10](evidence/p5-10-trust-test-push.png), [p5-11](evidence/p5-11-trust-test-pr.png) |
 | 5F | README, module README, evidence; pull request #1 merged | All checks green before merge | this section |
+
+### Phase 6: CI/CD pipelines
+
+| Step | What was done | Result | Evidence |
+| --- | --- | --- | --- |
+| 6A-1 | Full-history scan before going public: gitleaks (checksum-verified), a grep of every patch for account IDs and personal emails (pattern tested against fake values first), commit-author emails, and a visual check of every image ever committed | **Clean**: no secrets, 0 hits, noreply authors only, 9 of 9 images pass | [p6-01](evidence/p6-01-history-secret-scan.txt) |
+| 6A-2 | Checked Actions settings while private; reworded the plan-role accepted risk; made the repository public; set fork pull-request workflows to "Require approval for all external contributors" | Public; fork workflows need approval; `GITHUB_TOKEN` read-only by default | [p6-02](evidence/p6-02-actions-settings-before-public.png), [p6-03](evidence/p6-03-fork-pr-approval-public.png) |
+| 6B-1 | Environments `dev` (deploy from `main` only) and `prod` (`main` only + required reviewer); admin bypass off on both | Confirmed through the GitHub API, not just the settings page | [p6-04](evidence/p6-04-environment-dev.png), [p6-05](evidence/p6-05-environment-prod.png), [p6-06](evidence/p6-06-environments-api.txt) |
+| 6B-2 | Ruleset `protect-main` (active, no bypass): PR required, merge commits only, no force pushes or deletions | A direct push to `main` was **rejected** (`GH013`); `main` unchanged | [p6-07](evidence/p6-07-ruleset-main.png), [p6-07b](evidence/p6-07b-ruleset-main.png), [p6-08](evidence/p6-08-ruleset-api.txt), [p6-09](evidence/p6-09-direct-push-rejected.txt) |
+| 6C | `terraform-pr.yml`: `fmt-validate` (no AWS), then `plan (dev)` / `plan (prod)` with the read-only role; one redacted plan comment per environment, updated on each push | PR #2: all checks green; both plans **no changes**; 0 account IDs in the comments | [p6-10](evidence/p6-10-pr-checks.png), [p6-11](evidence/p6-11-plan-comment.png), [p6-12](evidence/p6-12-pr-checks-api.txt) |
+| 6C-D/E | Made the 3 checks required; then pushed a deliberate formatting error | `fmt-validate` **failed**, plans skipped, **merge blocked**; `terraform fmt` fixed it and all checks went green | [p6-13](evidence/p6-13-ruleset-required-checks.png), [p6-14](evidence/p6-14-required-checks-api.txt), [p6-15](evidence/p6-15-merge-blocked.png), [p6-16](evidence/p6-16-fmt-failure-log.png), [p6-17](evidence/p6-17-checks-green-after-fix.png) |
+| 6D | `terraform-apply.yml` on merge to `main`: dev automatically, prod after approval and only if dev succeeded | First run (PR #3): dev and prod **no changes**, apply step skipped; prod waited for approval | [p6-18](evidence/p6-18-apply-waiting-approval.png), [p6-19](evidence/p6-19-apply-run-complete.png), [p6-20](evidence/p6-20-apply-run-api.txt) |
+| 6D-D | Real change through the pipeline: a `Repository` default tag on dev and prod (PR #4) | Plan comment **0 to add, 9 to change, 0 to destroy** (tags only); dev applied **0/9/0**; AWS before approval: dev 9/9, prod **0/9**; after approval: prod **9/9** | [p6-21](evidence/p6-21-plan-comment-tag-change.png), [p6-21a](evidence/p6-21a-plan-comment-tag-change.png), [p6-22](evidence/p6-22-dev-apply-log.png), [p6-23](evidence/p6-23-apply-run-dev-prod-applied.png), [p6-24](evidence/p6-24-repository-tag-aws-before-prod.txt), [p6-25](evidence/p6-25-repository-tag-aws-after-prod.txt) |
+| 6E-A/B | Checkov baseline and triage: 15 findings (10 rules). Fixed 2 (abort incomplete uploads on the trail bucket, applied from the laptop; Availability Zones pinned by name); 13 skipped inline with a reason and review lab | Checkov **0 failed**; dev, prod and bootstrap plans no changes; account apply **0/1/0** | [p6-26](evidence/p6-26-checkov-baseline-and-triage.txt), [p6-27](evidence/p6-27-account-apply-f1.txt) |
+| 6E-C | Added `checkov` and `gitleaks` jobs (PR #5); made them required (5 checks in total); merged | Runs didn't start at first (GitHub incident); after close and reopen, **6 of 6 green**; apply run after merge: dev and prod no changes | [p6-27b](evidence/p6-27b-githubstatus-incident.png), [p6-28](evidence/p6-28-pr5-security-checks-green.png), [p6-29](evidence/p6-29-ruleset-required-checks-5.png), [p6-29b](evidence/p6-29b-required-checks-api.txt), [p6-31](evidence/p6-31-apply-run-6e-dev-prod.png), [p6-31a](evidence/p6-31a-dev-plan-no-changes.png), [p6-31b](evidence/p6-31b-apply-run-6e-api.txt) |
+| 6E-D | Deliberately insecure PR #6: a security group allowing SSH (tcp/22) from `0.0.0.0/0` in dev | `checkov` **failed** (CKV_AWS_24, CKV2_AWS_5), **merge blocked**, while `plan (dev)` passed with 1 to add; PR closed unmerged; nothing reached AWS | [p6-32](evidence/p6-32-insecure-pr-merge-blocked.png), [p6-33](evidence/p6-33-checkov-ckv-aws-24-log.png), [p6-33b](evidence/p6-33b-insecure-pr-blocked-api.txt), [p6-34](evidence/p6-34-insecure-pr-closed-unmerged.png) |
+| 6F | README, control matrix, cost log, evidence; merged through the pipeline | this section | this section |
 
 ## 7. Testing and validation
 
@@ -334,6 +405,18 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 | push to `phase5-oidc` | `repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:ref:refs/heads/phase5-oidc` | denied ✓ | denied ✓ |
 | pull request #1 | `repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:pull_request` | **allowed ✓** (`assumed-role/olaolu-gha-plan/GitHubActions`) | denied ✓ |
 
+**Phase 6 pipeline gates, each tested by trying to get past it:**
+
+| # | Attempt | Expected | Actual | Evidence |
+| --- | --- | --- | --- | --- |
+| 1 | Push a commit straight to `main` | rejected | **rejected** (`GH013: Changes must be made through a pull request`) | p6-09 |
+| 2 | Pull request with a formatting error | merge blocked | `fmt-validate` failed; **merge blocked** | p6-15, p6-16 |
+| 3 | Pull request adding SSH open to the internet | merge blocked | `checkov` failed (CKV_AWS_24); **merge blocked**; `plan (dev)` alone would have passed | p6-32, p6-33 |
+| 4 | Merge to `main` with real changes | dev applies; prod waits | dev applied 0/9/0; prod waited, AWS showed prod **0/9** tagged | p6-22, p6-24 |
+| 5 | Approve prod | prod applies | prod **9/9** tagged | p6-23, p6-25 |
+| 6 | Merge with no infrastructure changes | apply step skipped | plan exit code 0; apply step **skipped** in dev and prod | p6-31a, p6-31b |
+| 7 | Plan comment on a public pull request | no account ID | **0** 12-digit numbers in the comments | p6-12 |
+
 ## 8. Troubleshooting log
 
 | Symptom | Cause | Fix |
@@ -357,6 +440,18 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 | Workflow started no jobs (`Invalid workflow file`, 0 checks) | A pasted step had wrong YAML indentation | Replaced the whole file; validated locally with `python3 -c 'import yaml…'` before pushing |
 | `No file or directory at ../../../modules/github-oidc` | Command run from the repo root; relative paths depend on the current folder | `cd labs/01-foundation/ci-identity` first |
 | `No valid credential sources found` | The `aws login` session reached its maximum lifetime | `aws login`, then `aws sts get-caller-identity` |
+| `sudo` through Claude Code's `!` prefix: "a terminal is required to read the password" | No interactive terminal for the password prompt | Ran the `sudo` step in a normal Ubuntu terminal |
+| gitleaks reported 8 commits scanned, history has 11 | gitleaks scans commits with text changes; the others were an empty commit, an image-only commit and a merge | Checked per-commit counts before trusting the number |
+| The scan's own evidence file failed the secret scan | It described the search patterns and fake test values | Reworded the evidence file |
+| Fork-approval setting not shown while the repository was private | The setting exists only for public repositories | Checked the private-repo settings first, made the repository public, then set approval straight away |
+| Environment settings page showed admin bypass off, the API still said `true` | "Save protection rules" hadn't been clicked; the API's `updated_at` was older than the change | Saved, rechecked the API. Confirm settings through the API, not the page |
+| Required `plan (dev)` / `plan (prod)` stuck at "Expected — waiting" after `fmt-validate` failed | A skipped matrix job reports one check with the literal name `plan (${{ matrix.env }})`, never the expanded names | Expected; the merge was still blocked because `fmt-validate` is required too. Always require the gate job |
+| PR #2 merged without the apply workflow | The commit adding it hadn't been pushed before the merge | Opened PR #3 for it. Check the pull request's head commit before merging |
+| Dev apply screenshot showed the plan line, not "Apply complete!" | Captured the wrong step | Retook it from the `terraform apply` step |
+| No "Apply complete!" line on a merge with no changes | The apply step runs only when the plan exit code is 2 | Expected: verify the plan step ("No changes") instead |
+| No workflow ran on PR #5 for hours (neither workflow, none awaiting approval) | A GitHub incident delayed event delivery (githubstatus.com) | Closed and reopened the PR to resend the event. If every workflow is missing, check githubstatus.com before debugging your own YAML |
+| Checkov wouldn't install locally (`ensurepip` missing) | Ubuntu lacked `python3.12-venv` | Installed the package, then ran Checkov from a virtual environment |
+| Screenshots saved as `name..png` | Windows added a second extension | Renamed before copying into the repository |
 
 ## 9. Security considerations
 
@@ -378,11 +473,15 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
   - Role sessions last at most one hour, and every role assumption is recorded by CloudTrail.
 
   Planned improvement: replace `ReadOnlyAccess` with a policy limited to what `envs/dev` and `envs/prod` plans actually read. Evidence: [p6-02](evidence/p6-02-actions-settings-before-public.png), [p6-03](evidence/p6-03-fork-pr-approval-public.png).
-- The AWS account ID is a GitHub Actions secret, so it is masked (`***`) in workflow logs and never appears in workflow files.
+- The AWS account ID is a GitHub Actions secret, so it is masked (`***`) in workflow logs and never appears in workflow files. Plan text is also redacted (`sed`) before it is posted as a comment, because log masking doesn't cover comments.
+- **Change control on `main`:** ruleset `protect-main` (no bypass, including for the owner) requires a pull request and 5 passing checks; force pushes and deletion are blocked. Prod deployments need a required reviewer's approval; environments accept deployments only from `main`.
+- **Supply chain:** third-party actions are pinned to full commit SHAs; Terraform and Checkov versions are pinned; gitleaks is checksum-verified; `terraform init -lockfile=readonly` refuses provider changes that aren't in the committed lock file. Workflow tokens default to `contents: read`; only jobs that need it get `id-token: write` or `pull-requests: write`.
+- **Security scanning:** Checkov scans Terraform and workflow files and gitleaks scans the full git history on every pull request; both are required checks. 13 Checkov findings are accepted inline, each with a reason and the lab that will review it (KMS encryption, multi-Region trail, cross-Region replication, access logging, flow logs, CloudWatch delivery, SNS, event notifications).
+- **Known gap (found in 6F, owner: Olaolu Ohiomoba; review in Phase 7):** the apply role can't create security groups (`ec2:CreateSecurityGroup` isn't allowed, so the PR #6 change would also have failed at apply), but it **can** add rules to existing ones (`ec2:AuthorizeSecurityGroupIngress`). An open rule on the VPC's default security group would pass IAM; today only the Checkov check would stop it. The network module manages only the default security group, with no rules, so it should never need to *add* a rule. Planned fix: remove `ec2:AuthorizeSecurityGroupIngress` / `Egress` from the apply role (laptop apply in `ci-identity`, then a no-change pipeline run to prove nothing broke), and add them back with resource conditions only when a lab needs them.
 
 ## 10. Controls and compliance
 
-This lab **implements controls aligned to** the frameworks below; it is not a compliance certification.
+This lab **implements controls aligned to** the frameworks below; it is not a compliance certification. NIST IDs checked against the official SP 800-53 Rev. 5.2.0 catalogue; the portfolio-wide mapping, including CIS items, is in the [control matrix](../../docs/compliance/control-matrix.md).
 
 | Control | NIST SP 800-53 Rev. 5 | How it is enforced | Evidence |
 | --- | --- | --- | --- |
@@ -399,7 +498,7 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | Backup of state | CP-9 | S3 versioning keeps prior state versions for 90 days | p3-06 |
 | Cost guardrail | Not a NIST control (governance practice) | $10/month budget with verified email alerts; now managed in Terraform | p1-02, p4-10 |
 | Audit events and record generation | AU-2, AU-12 | CloudTrail records management events, including global services | p4-10 |
-| Protection of audit information | AU-9 | Trail bucket: private, TLS-only, versioned, writable only by this trail; 365-day retention | p4-08, p4-10 |
+| Protection and retention of audit information | AU-9, AU-11 | Trail bucket: private, TLS-only, versioned, writable only by this trail; 365-day retention | p4-08, p4-10 |
 | Integrity of audit logs | SI-7 | CloudTrail log file validation (signed digest files) | p4-10 |
 | Protection of information at rest (compute) | SC-28 | EBS encryption by default for every new volume | p4-10 |
 | Access enforcement (account-wide) | AC-3 | S3 Block Public Access at the account level (all four settings) | p4-10 |
@@ -407,11 +506,19 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | Baseline configuration (environments) | CM-2 | Dev and prod built from one module; the only differences are 4 reviewed inputs | p4-04 |
 | System component inventory | CM-8 | Every resource carries Project, Environment, Owner, ManagedBy and Lab tags | p4-10 |
 | Configuration monitoring (drift check) | CM-3, CM-6 | All three environments plan as no changes against AWS | p4-11 |
-| Federated, short-lived CI credentials | IA-5, IA-8 | GitHub OIDC provider; `AssumeRoleWithWebIdentity`; 1-hour sessions; no stored keys | p5-04, p5-11 |
+| Federated, short-lived CI credentials | IA-5, IA-9 | GitHub OIDC provider; `AssumeRoleWithWebIdentity`; 1-hour sessions; no stored keys | p5-04, p5-11 |
 | Least privilege for CI | AC-6 | Plan role read-only plus state locks; apply role limited to VPC networking in us-east-2 and dev/prod state | p5-07 |
-| Prohibit privileged functions to non-privileged users | AC-6(10) | Apply role can't call IAM or stop CloudTrail (simulator tests 4–5) | p5-07 |
+| Prohibit non-privileged users from executing privileged functions | AC-6(10) | Apply role can't call IAM or stop CloudTrail (simulator tests 4–5) | p5-07 |
 | Separation of duties | AC-5 | Identity and audit roots applied only from the laptop; the pipeline can't change its own permissions | p5-07 |
 | Access enforcement (CI trust) | AC-3 | Exact-match `sub`/`aud` trust; wrong branch and wrong role denied with real tokens | p5-10, p5-11 |
+| Configuration change control (pipeline) | CM-3 | Ruleset `protect-main`: pull request and 5 checks required, no bypass; direct push rejected | p6-08, p6-09, p6-29b |
+| Impact analysis before change | CM-4 | Plan for dev and prod posted on every pull request; dev applied and checked before prod | p6-11, p6-21, p6-24 |
+| Access restrictions for change (approval) | CM-5 | Prod environment: required reviewer, deploys from `main` only, admin bypass off | p6-05, p6-06, p6-23 |
+| Developer testing and evaluation | SA-11 | fmt/validate and Checkov run on every pull request; failures block the merge | p6-15, p6-32, p6-33 |
+| Configuration settings (scanner baseline) | CM-6 | Checkov findings fixed or accepted inline with a reason and review point | p6-26 |
+| No embedded static authenticators (secret scanning) | IA-5(7) | gitleaks over the full history before going public and on every pull request | p6-01, p6-28 |
+| Supply chain integrity | SR-3, SI-7 | Actions pinned to commit SHAs; gitleaks checksum-verified; provider lock file read-only in CI | p6-28 |
+| Least privilege for workflow tokens | AC-6 | `contents: read` by default; OIDC and comment permissions only on the jobs that need them | p6-10 |
 
 **CIS AWS Foundations Benchmark alignment (Phase 4):** CloudTrail enabled (single-Region; deviation documented above), CloudTrail log file validation enabled, S3 Block Public Access at the account level, EBS default encryption enabled, and the default security group restricts all traffic. Not yet covered: VPC flow logs, CloudTrail encryption with KMS, CloudTrail integration with CloudWatch Logs.
 
@@ -423,6 +530,7 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | 3 | One S3 bucket holding a ~13 KB state file plus versions | Estimated well under $0.01/month (storage and a few hundred requests); covered by the Free plan credit |
 | 4 | Two VPCs (subnets, route tables, internet gateways: no charge); one CloudTrail trail (first copy of management events: no charge); trail log bucket; account settings (no charge) | Estimated under $0.10/month, mostly log storage; no NAT gateway and no public IPv4 addresses, which are the usual hidden VPC costs |
 | 5 | IAM OIDC provider and roles (no charge); GitHub Actions minutes on a private repository (within the free monthly allowance) | $0.00 |
+| 6 | No new AWS resources (only tags added to existing VPC resources); GitHub Actions on a public repository (standard runners free); a few extra state and lock requests to S3 | Estimated $0.00 (S3 requests well under $0.01) |
 
 See the [cost log](../../docs/cost-log.md).
 
@@ -452,9 +560,16 @@ See the [cost log](../../docs/cost-log.md).
 - A test that only expects "denied" can't prove a policy is right; include a case that must be allowed.
 - `implicitDeny` and `explicitDeny` have different causes; an unexpected explicit deny means another policy layer (here an SCP) is involved.
 - Prove least privilege with the IAM policy simulator before the pipeline ever runs.
+- An empty search result proves nothing until the pattern has matched a known positive; and text scanners can't read screenshots, so check images too.
+- A settings page shows what was clicked, the API shows what was saved.
+- A control isn't proven until it has been seen to fail: the formatting and Checkov gates were each tested with a change that had to be blocked.
+- A green plan is not a safe change: the open-SSH change planned cleanly. The scanner plus a required check is what stopped it.
+- Require the gate job, not just matrix jobs: a skipped matrix job never reports its expanded check names.
+- Log masking doesn't apply to text a workflow posts; redact before the text leaves the job.
+- Approve prod based on what dev did, even when nothing changed.
+- When no workflow runs at all, suspect GitHub before your own YAML: one bad file breaks one workflow, not all of them.
+- A scanner's value is the triage: fix what's real and cheap, accept the rest per rule and resource with a reason, never switch the scanner off.
 
 ## 14. Next
 
-Phase 6: CI/CD pipelines. Pull requests run `terraform plan` with the plan role and post the result; merges to `main` apply through GitHub environments with the apply role.
-
-**Constraint found in Phase 5:** on GitHub Free, environments aren't available for private repositories, and required reviewers on private repositories need GitHub Enterprise. The apply role trusts `environment:dev` and `environment:prod`, so a decision is needed before Phase 6 (recommended: make the repository public after a full-history secret scan).
+Phase 7: drift detection and failure drills. A scheduled plan that flags differences between code and AWS, then deliberate breakages (a console change, a stuck state lock, a missing permission) diagnosed and recovered. Also planned: close the apply role's security-group rule gap (see Security).

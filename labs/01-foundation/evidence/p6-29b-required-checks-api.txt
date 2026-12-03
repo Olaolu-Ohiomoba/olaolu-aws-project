@@ -1,0 +1,8 @@
+# p6-29b: active rules on main after 6E-C2 (public API, 2026-12-02T22:57:55Z)
+# GET /repos/Olaolu-Ohiomoba/olaolu-aws-project/rules/branches/main
+deletion                 ruleset 28561331 
+non_fast_forward         ruleset 28561331 
+pull_request             ruleset 28561331 
+required_status_checks   ruleset 28561331 fmt-validate, plan (dev), plan (prod), checkov, gitleaks
+# GET /repos/.../pulls/5
+PR #5 head e8cbfe9 mergeable True mergeable_state clean
