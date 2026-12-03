@@ -1,0 +1,6 @@
+# p7-25: PR #11 (7D-3 gitleaks drill) CLOSED without merging. Public GitHub API, 2026-12-03T18:14Z
+PR #11 | state closed | merged False | merged_at None | closed_at 2026-12-03T18:10:47Z
+branch phase7-gitleaks-drill on GitHub: HTTP 404 (404 = deleted)
+main still at 85993f2 (fake secret never reached main)
+drill file on main: HTTP 404 (404 = absent)
+closing comment by Olaolu-Ohiomoba : 7D-3 drill complete: gitleaks (required) failed on the fake secret and the merge was blocked (p7-22, p7-23).

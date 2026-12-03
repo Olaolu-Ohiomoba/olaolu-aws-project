@@ -1,0 +1,17 @@
+# p7-17: after PR #10 merge (85993f2): apply (dev) done, apply (prod) WAITING for approval. 2026-12-03T16:41Z; read-only AWS CLI + public GitHub API
+
+## Apply run 47152786386 jobs
+  apply (dev) completed success
+      AWS credentials (OIDC, apply role) success
+      terraform init success
+      terraform plan (saved to tfplan) success
+      terraform apply (only if the plan has changes) success
+  apply (prod) waiting None
+
+## dev VPC vpc-0a31f77e5e278fa19: DriftTest tag (empty = removed)
+
+## dev default SG: GroupId, inbound rule count, outbound rule count
+sg-089196d470106436d	0	0
+
+## prod default SG (unchanged control)
+sg-01f1c9034634fcb6d	0	0
