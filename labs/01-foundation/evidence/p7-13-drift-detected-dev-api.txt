@@ -1,0 +1,30 @@
+# p7-13: drift run 47143246522 (manual, main) after the 7C console changes. Public GitHub API, 2026-12-03T16:00Z
+
+## Jobs
+  drift (prod) success
+      AWS credentials (OIDC, read-only plan role) success
+      terraform plan (drift check) success
+      Open, update or close the drift issue success
+  drift (dev) failure
+      AWS credentials (OIDC, read-only plan role) success
+      terraform plan (drift check) success
+      Open, update or close the drift issue failure
+  (dev fails in the issue step by design: core.setFailed after opening the issue; the plan step itself succeeded with exit code 2)
+
+## Issues opened by the workflow
+ #9 Drift detected: dev (open) 2026-12-03T15:50:15Z
+
+## Issue #9: plan lines
+  ~ update in-place
+  # module.network.aws_vpc.this will be updated in-place
+  ~ resource "aws_vpc" "this" {
+      ~ tags                                 = {
+          - "DriftTest" = "console" -> null
+      ~ tags_all                             = {
+          - "DriftTest"   = "console" -> null
+Plan: 0 to add, 1 to change, 0 to destroy.
+
+aws_default_security_group in the plan actions: False
+12-digit numbers in issue body: 0
+
+FINDING: the console tag was detected; the console inbound rule on the dev default SG (p7-10) was NOT, because the module does not set ingress/egress (optional+computed: Terraform adopts what exists).

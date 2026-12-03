@@ -1,0 +1,13 @@
+# p7-08: dev baseline BEFORE the 7C console changes (2026-12-03T15:23Z); read-only AWS CLI
+
+## dev VPC tags
+Environment	dev
+Lab	01-foundation
+ManagedBy	terraform
+Name	olaolu-dev-vpc
+Owner	Olaolu-Ohiomoba
+Project	olaolu-aws-project
+Repository	Olaolu-Ohiomoba/olaolu-aws-project
+
+## dev default security group: rule counts (inbound, outbound)
+sg-089196d470106436d	default	0	0
