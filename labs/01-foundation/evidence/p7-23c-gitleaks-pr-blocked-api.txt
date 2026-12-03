@@ -1,0 +1,29 @@
+# p7-23c: PR #11 (7D-3 gitleaks drill) while OPEN. Public GitHub API, 2026-12-03T18:08Z
+
+PR #11: 7D-3: deliberate fake secret to prove the gitleaks gate (DO NOT MERGE) | state open | head phase7-gitleaks-drill 7a8a742 | merged False
+
+## check runs on b45155c
+   plan (dev) success
+   plan (prod) success
+   fmt-validate success
+   gitleaks failure
+   checkov success
+   trust-test success
+
+## check runs on 7a8a742
+   plan (dev) success
+   plan (prod) success
+   fmt-validate success
+   gitleaks failure
+   checkov success
+   trust-test success
+
+## required status checks on main (ruleset protect-main)
+   ['fmt-validate', 'plan (dev)', 'plan (prod)', 'checkov', 'gitleaks']
+
+## plan comments
+   ### Terraform plan: `prod` (no changes)
+   ### Terraform plan: `dev` (no changes)
+
+Note: the anonymous API reports mergeable_state 'unstable' for a PR with a failing required check (also seen on PR #6); the merge button state is shown in the UI screenshot p7-22 (disabled).
+b45155c = fake secret; 7a8a742 = gitleaks --verbose. Without --verbose (p7-23) the log only said 'leaks found: 1'; with it (p7-23b) rule, file, line and commit are shown and the secret stays REDACTED.

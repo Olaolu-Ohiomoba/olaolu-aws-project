@@ -1,0 +1,27 @@
+# p7-21: 7D-1 state lock drill. Laptop terraform apply on envs/dev paused at the prompt (temporary local-only tag, answered no) while the drift workflow ran. 2026-12-03T17:23Z; public GitHub API + read-only AWS CLI
+
+## Drift run 47160758112 (manual, main)
+   drift (prod) success
+      AWS credentials (OIDC, read-only plan role)   success     1s
+      terraform init                                success     9s
+      terraform plan (drift check)                  success     5s
+      Open, update or close the drift issue         success     1s
+   drift (dev) failure
+      AWS credentials (OIDC, read-only plan role)   success     1s
+      terraform init                                success     7s
+      terraform plan (drift check)                  failure   121s
+      Open, update or close the drift issue         skipped     0s
+
+Reading: dev's plan step ran ~120 s (= -lock-timeout=120s) then failed; the issue step was SKIPPED (lock error = exit code 1, not drift); prod has its own state and lock and passed.
+
+## Issues opened by the workflow (no new issue)
+   #9 Drift detected: dev (closed)
+
+## After answering no: lock object dev/terraform.tfstate.tflock
+   not found (404) = lock released
+## LockDrill tag in AWS on the dev VPC (empty = never applied)
+## Local temporary change removed: git restore envs/dev/providers.tf (working tree clean)
+
+## Recovery: re-run of failed jobs (attempt 2) after the lock was released
+    drift (dev) attempt 2 success | plan step success
+    drift (prod) attempt 2 success | plan step success
