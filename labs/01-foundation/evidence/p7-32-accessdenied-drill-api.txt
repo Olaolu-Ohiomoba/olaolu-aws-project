@@ -1,0 +1,27 @@
+Lab 1 Phase 7D-2: AccessDenied drill, GitHub API record (public REST API, read 2026-12-03)
+
+Drill PR #13  branch phase7-accessdenied-drill  head 6784f0b  merged on purpose (main = 91ac94e)
+  PR checks: fmt-validate, checkov, gitleaks, plan (dev), plan (prod), trust-test = success
+  plan (dev) comment: "changes to apply"  # aws_vpc_dhcp_options.drill will be created  Plan: 1 to add, 0 to change, 0 to destroy.
+  plan (prod) comment: "no changes"       12-digit numbers in comments: 0
+
+Apply run 47209026687 (push, main 91ac94e)  conclusion: failure
+  apply (dev)   failure  21:40:00Z-21:40:28Z
+     credentials (OIDC) success | init success | plan success | terraform apply FAILURE | Summary success
+     error: 403 UnauthorizedOperation, olaolu-gha-apply not authorized to perform ec2:CreateDhcpOptions
+            "because no identity-based policy allows" (implicit deny)  [p7-28]
+  apply (prod)  skipped (needs: dev; never requested approval)  [p7-27]
+  Summary text: "changes applied (job status: failure)"  -> misleading wording, fix in 7F
+  AWS: nothing created; CloudTrail logged one Client.UnauthorizedOperation event  [p7-29]
+
+Recovery PR #14  branch revert-13-phase7-accessdenied-drill  head 67b25a7 (GitHub Revert button)
+  files: labs/01-foundation/envs/dev/accessdenied-drill.tf  removed
+  PR checks: all 6 success; plan (dev) "no changes", plan (prod) "no changes"  [p7-30]
+  merged: main = 37487da
+
+Apply run 47215079337 (push, main 37487da)  conclusion: success  total 2m 41s
+  apply (dev)   success  22:13:36Z-22:13:54Z  init/plan success, terraform apply SKIPPED (no changes)
+  apply (prod)  success  22:15:47Z-22:16:12Z  init/plan success, terraform apply SKIPPED (no changes)
+  prod approval: approved by Olaolu-Ohiomoba, comment "7D-2 recovery: revert merged, dev no changes"  [p7-31]
+
+Time from failed apply to green pipeline: 21:40:28Z -> 22:16:12Z (about 36 minutes, including diagnosis and evidence).

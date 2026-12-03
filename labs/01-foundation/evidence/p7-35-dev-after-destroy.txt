@@ -1,0 +1,33 @@
+Lab 1 Phase 7E: dev network destroyed from the laptop (saved plan), 2026-12-03. Account ID redacted.
+
+$ terraform apply tfplan   (plan -destroy -out=tfplan, 0/0/13, approved by Olu)
+started 23:03:34Z
+module.network.aws_default_security_group.this: Destruction complete after 0s
+module.network.aws_route_table_association.public[1]: Destruction complete after 1s
+module.network.aws_route_table_association.private[0]: Destruction complete after 1s
+module.network.aws_route_table_association.public[0]: Destruction complete after 1s
+module.network.aws_route_table_association.private[1]: Destruction complete after 1s
+module.network.aws_subnet.public[1]: Destruction complete after 1s
+module.network.aws_subnet.public[0]: Destruction complete after 1s
+module.network.aws_route_table.public: Destruction complete after 1s
+module.network.aws_subnet.private[0]: Destruction complete after 1s
+module.network.aws_route_table.private: Destruction complete after 1s
+module.network.aws_subnet.private[1]: Destruction complete after 1s
+module.network.aws_internet_gateway.this: Destruction complete after 0s
+module.network.aws_vpc.this: Destruction complete after 1s
+Apply complete! Resources: 0 added, 0 changed, 13 destroyed.
+finished 23:03:45Z  (wall time 11.3 s)
+
+Verification:
+$ terraform state list   -> (empty, count 0)
+$ aws ec2 describe-vpcs --vpc-ids vpc-0a31f77e5e278fa19  -> InvalidVpcID.NotFound
+$ aws ec2 describe-internet-gateways --internet-gateway-ids igw-00892a7cba5d65647  -> InvalidInternetGatewayID.NotFound
+$ aws ec2 describe-security-groups --group-ids sg-089196d470106436d  -> InvalidGroup.NotFound (default SG removed with the VPC)
+VPCs tagged Environment=dev: 0    subnets 10.10.0.0/24,1.0/24,10.0/24,11.0/24: 0
+Resource Groups Tagging API: 1 stale entry (sg-089196d470106436d), which EC2 confirms no longer exists:
+  the tagging index lags behind deletions, so always confirm with the service's own API.
+
+Remaining VPCs (prod untouched):
+vpc-024639f5780528219	available	None
+vpc-08475e8b4bd9b4976	available	olaolu-prod-vpc
+(vpc-024639f5780528219 = AWS default VPC, not managed by Terraform)

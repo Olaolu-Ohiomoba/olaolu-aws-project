@@ -1,0 +1,46 @@
+Lab 1 Phase 7E: dev network rebuilt from code (laptop, saved plan), 2026-12-03. Account ID redacted.
+
+$ terraform plan -out=tfplan   -> Plan: 13 to add, 0 to change, 0 to destroy.
+$ terraform apply tfplan   (approved by Olu)
+started 23:12:45Z
+module.network.aws_vpc.this: Creation complete after 2s [id=vpc-0eb215547e3062d71]
+module.network.aws_internet_gateway.this: Creation complete after 0s [id=igw-0f71132219b86fe79]
+module.network.aws_route_table.private: Creation complete after 0s [id=rtb-0485b19204e6fb60d]
+module.network.aws_subnet.private[0]: Creation complete after 1s [id=subnet-0201aab7166eb8497]
+module.network.aws_subnet.public[0]: Creation complete after 1s [id=subnet-09b18327b4955ae96]
+module.network.aws_route_table.public: Creation complete after 1s [id=rtb-047808884ba5b28c0]
+module.network.aws_default_security_group.this: Creation complete after 1s [id=sg-0c4a476ebd76255b8]
+module.network.aws_subnet.public[1]: Creation complete after 3s [id=subnet-0e78e0d242a64fb30]
+module.network.aws_route_table_association.public[1]: Creation complete after 1s [id=rtbassoc-089b60e2fc309dc96]
+module.network.aws_route_table_association.public[0]: Creation complete after 1s [id=rtbassoc-0fa2072a3365a0145]
+module.network.aws_subnet.private[1]: Creation complete after 4s [id=subnet-09b8d5b46cc73983d]
+module.network.aws_route_table_association.private[1]: Creation complete after 0s [id=rtbassoc-04845eff4e81daece]
+module.network.aws_route_table_association.private[0]: Creation complete after 0s [id=rtbassoc-05514679faf10cf4f]
+Apply complete! Resources: 13 added, 0 changed, 0 destroyed.
+finished 23:13:00Z  (wall time 15.2 s)
+
+Destroy -> rebuild: destroy 11.3 s + rebuild 15.2 s of Terraform time (lab measurement; the gap between them was review and evidence).
+
+Verification:
+$ terraform plan -detailed-exitcode   -> exit 0 (0 = no changes: AWS matches the code)
+$ terraform state list | wc -l   -> 14 (13 resources + 1 data source)
+vpc-0eb215547e3062d71	10.10.0.0/16	available	olaolu-dev-vpc
+enableDnsSupport: True
+enableDnsHostnames: True
+subnets (id, cidr, az, MapPublicIpOnLaunch, tier):
+subnet-09b18327b4955ae96	10.10.0.0/24	us-east-2a	False	public
+subnet-0e78e0d242a64fb30	10.10.1.0/24	us-east-2b	False	public
+subnet-0201aab7166eb8497	10.10.10.0/24	us-east-2a	False	private
+subnet-09b8d5b46cc73983d	10.10.11.0/24	us-east-2b	False	private
+internet gateway attached: igw-0f71132219b86fe79
+route tables (id, name, destinations, associations):
+rtb-047808884ba5b28c0	olaolu-dev-public-rt	10.10.0.0/16,0.0.0.0/0	2
+rtb-0485b19204e6fb60d	olaolu-dev-private-rt	10.10.0.0/16	2
+rtb-0fc2f133a6bc7c45e	None	10.10.0.0/16	1
+(unnamed one = the VPC's main route table, created by AWS, no subnets use it)
+default security group (id, name, ingress rules, egress rules):
+sg-0c4a476ebd76255b8	default	0	0
+-> AWS creates every default SG WITH rules (allow all from itself, allow all outbound); Terraform removed them on creation (ingress = [], egress = []).
+VPC tag keys: Environment Lab ManagedBy Name Owner Project Repository 
+
+Old -> new IDs: vpc-0a31f77e5e278fa19 -> vpc-0eb215547e3062d71; igw-00892a7cba5d65647 -> igw-0f71132219b86fe79; default SG sg-089196d470106436d -> sg-0c4a476ebd76255b8
