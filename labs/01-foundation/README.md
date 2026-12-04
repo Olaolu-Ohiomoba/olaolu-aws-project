@@ -1,6 +1,6 @@
 # Lab 1: Terraform Foundation and Keyless CI/CD
 
-> **Status: in progress.** Phases 1–7 complete: account security, workstation setup, Terraform remote state in S3, reusable modules deploying dev and prod networks plus an account-wide security baseline, keyless CI identity (GitHub OIDC with least-privilege plan and apply roles), GitHub Actions pipelines (pull-request checks with security scans; apply on merge, dev automatically and prod after approval), and drift detection with deliberate failure drills and a rebuild of dev from code. Next: Phase 8 wrap-up.
+> **Status: in progress.** Phases 1–7 complete: account security, workstation setup, Terraform remote state in S3, reusable modules deploying dev and prod networks plus an account-wide security baseline, keyless CI identity (GitHub OIDC with least-privilege plan and apply roles), GitHub Actions pipelines (pull-request checks with security scans; apply on merge, dev automatically and prod after approval), and drift detection with deliberate failure drills and a rebuild of dev from code. Phase 8 (wrap-up) in progress: 8A narrowed the CI plan role to least privilege.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
@@ -22,6 +22,7 @@
   - **Drift detection:** a daily read-only plan of dev and prod opens a GitHub issue when AWS no longer matches the code, and closes it once they match again. A console change on dev was **detected, repaired through the pipeline, and the issue closed automatically**. The drill also exposed a blind spot (rules added to the default security group were invisible), which was fixed in the module.
   - **Failure drills, each diagnosed and recovered:** a held state lock (drift job failed safely, **no false alarm**), a committed fake secret (**merge blocked**), and a merged change needing a permission the deploy role doesn't have (**apply denied, prod never started, nothing created**, rolled back with a revert pull request).
   - **Rebuilt from code:** the dev network was destroyed (**13 destroyed**) and rebuilt (**13 added**) from Terraform alone; the re-plan and the pipeline's drift check both showed **no changes**.
+  - **CI plan role narrowed from evidence:** CloudTrail showed the role used **8 EC2 read actions** out of the hundreds that `ReadOnlyAccess` grants. It now has only those (us-east-2), plus read access to the dev/prod state and their locks: **14/14** simulator allows and **16/16** denies as intended, drift run and pull-request plans green, and a test on every pull request that **fails if the permissions widen again**.
 
 ## 2. Why this lab: the problem and the evidence
 
@@ -115,7 +116,7 @@ flowchart LR
     subgraph AWS["AWS account (us-east-2)"]
         IDP["IAM OIDC provider<br/>token.actions.githubusercontent.com"]
         STS["AWS STS<br/>AssumeRoleWithWebIdentity"]
-        PLAN["olaolu-gha-plan<br/>ReadOnlyAccess + state locks"]
+        PLAN["olaolu-gha-plan<br/>8 EC2 reads us-east-2<br/>dev/prod state read + locks"]
         APPLY["olaolu-gha-apply<br/>VPC networking us-east-2<br/>dev/prod state only"]
         DENY["Denied"]
     end
@@ -245,7 +246,9 @@ labs/01-foundation/
 | CI roles in a separate, laptop-only root (`ci-identity`) | A pull request can never widen the pipeline's own permissions | Role changes need a local apply |
 | `StringEquals` on `sub` and `aud`; wildcards rejected by module validation | Wildcard subjects are the classic OIDC misconfiguration that lets other repos or branches assume a role | Every allowed subject must be listed |
 | Immutable subject format (`owner@ID/repo@ID`) | IDs are never reused, so a deleted or renamed repo's name can't be claimed to assume the roles | Two numeric IDs to look up; they are public |
-| Plan role: `ReadOnlyAccess` plus write only to `*.tflock` objects | `terraform plan` can read everything it manages and take the state lock, but can change nothing | Pull-request plans can also read state (accepted risk, see Security) |
+| Plan role (Phases 5–7): `ReadOnlyAccess` plus write only to `*.tflock` objects | `terraform plan` can read everything it manages and take the state lock, but can change nothing | Pull-request plans could read the whole account (accepted risk until Phase 8A) |
+| Plan role (Phase 8A): **only the 8 EC2 Describe actions CloudTrail showed it using** (us-east-2), list the state bucket, read dev/prod state, get/put/delete only the dev/prod locks | Least privilege built from observed calls, not guesses; can't read IAM, CloudTrail, other Regions, EC2 instance data or the account / ci-identity state | A module that reads more (e.g. Lab 2 instances) fails the PR plan with `UnauthorizedOperation`, and the action is added on purpose |
+| Permission regression test in the trust-test workflow on every pull request | A re-attached `ReadOnlyAccess` would keep every plan green; this test turns it red | 9 live AWS calls per pull request; any non-denial error counts as a failure, not a pass |
 | Apply role: custom least-privilege policy instead of `PowerUserAccess` | Can manage only VPC networking in us-east-2 and only the dev/prod state files; can't touch IAM, CloudTrail, other state, or launch compute | A missing permission will show up as `AccessDenied` in the pipeline and must be added deliberately |
 | Apply role trusts GitHub environments `dev` and `prod` | Environments can require approval and restrict deployment to `main` | Needed a public repository on GitHub Free (decided below) |
 | Account ID kept in a GitHub secret, not in workflow files | GitHub masks secret values in logs | One setting to maintain |
@@ -373,6 +376,17 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 
 **Dev IDs changed in 7E.** The dev VPC is now `vpc-0eb215547e3062d71` (was `vpc-0a31f77e5e278fa19`); evidence from Phases 4–7D shows the old IDs. IDs are not part of the design; the code is.
 
+### Phase 8: wrap-up
+
+| Step | What was done | Result | Evidence |
+| --- | --- | --- | --- |
+| 8A-A | Discovery: every API call the CI roles made since 2026-12-01, from CloudTrail (`lookup-events`, grouped by role and action) | Plan role: **8 EC2 Describe actions** + `sts:GetCallerIdentity`; no IAM, CloudTrail, KMS or S3 management calls. (S3 object reads are data events, not in this trail; the S3 scope comes from the backend configuration) | [p8-01](evidence/p8-01-plan-role-discovery.txt) |
+| 8A-B | Scoped inline policy replaces `ReadOnlyAccess`; checked before applying with Access Analyzer `validate-policy` and `simulate-custom-policy` | **0 findings**; **14/14** expected allows allowed, **16/16** expected denies `implicitDeny`; saved plan **0 to add, 1 to change, 1 to destroy** (the destroy only detaches the AWS-managed policy) | [p8-02](evidence/p8-02-plan-policy-validated.txt), [p8-03](evidence/p8-03-ci-identity-plan.txt) |
+| 8A-C | Laptop apply in `ci-identity` | **0/1/1**; re-plan no changes; IAM: 0 managed policies, 1 inline policy with 4 statements | [p8-04](evidence/p8-04-plan-role-applied.txt) |
+| 8A-D1 | Manual drift run (`environment:drift` path) | dev and prod **green** in 28 s, no issue; CloudTrail: the same 8 actions, **0 denials** | [p8-05](evidence/p8-05-drift-run-narrowed-role.png), [p8-05b](evidence/p8-05b-drift-run-narrowed-role-api.txt) |
+| 8A-D2 | Pull request #16 (`pull_request` path) | **6/6 checks green**; both plan comments no changes | [p8-06](evidence/p8-06-pr-plans-narrowed-role.png) |
+| 8A-D3 | Permission regression test added to `oidc-trust-test.yml`; checked locally with a fake `aws` (pass and mismatch paths), then live | Real plan-role session: **9/9** as expected (2 allowed, 7 denied incl. us-east-1, IAM, CloudTrail, account and ci-identity state). PR #16 merged; no apply run (paths filter) | [p8-07](evidence/p8-07-trust-test-permission-table.png), [p8-07b](evidence/p8-07b-trust-test-permission-api.txt) |
+
 ## 7. Testing and validation
 
 **Security controls, as reported by the AWS API (`aws s3api get-*`):**
@@ -471,6 +485,21 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 | 7 | Roll back the failed change | revert plans as no changes | **no changes**; apply run green | p7-30, p7-31 |
 | 8 | Destroy and rebuild dev | identical configuration | re-plan **no changes**; drift run green | p7-37, p7-38 |
 
+**Phase 8A plan-role least privilege (live GitHub session, every pull request; simulator results in p8-02):**
+
+| # | Plan-role call | Expected | Actual |
+| --- | --- | --- | --- |
+| 1 | `ec2 describe-vpcs` in us-east-2 | allowed | allowed |
+| 2 | `s3api head-object` on the dev state | allowed | allowed |
+| 3 | `ec2 describe-vpcs` in us-east-1 | denied | denied |
+| 4 | `ec2 describe-instances` (instance data, e.g. user data, is out of scope) | denied | denied |
+| 5 | `iam get-role` | denied | denied |
+| 6 | `cloudtrail describe-trails` | denied | denied |
+| 7 | `s3api list-buckets` | denied | denied |
+| 8 | `s3api head-object` on the account state | denied | denied |
+| 9 | `s3api head-object` on the ci-identity state | denied | denied |
+| 10 | Drift run and pull-request plans (dev, prod) with the new policy | green, no changes | **green**, no changes; CloudTrail **0 denials** |
+
 ## 8. Troubleshooting log
 
 | Symptom | Cause | Fix |
@@ -512,6 +541,9 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 | IAM simulator said `explicitDeny` for an action the role should simply lack | No Region in the simulation; the Region-limiting SCP above the account denies it | Pass `aws:RequestedRegion=us-east-2` as context: the result became `implicitDeny` |
 | Apply summary said "changes applied (job status: failure)" on a denied apply | It used `job.status`, not the apply step's result | Summary now reads `steps.apply.outcome`: "changes applied" only on success, otherwise "APPLY FAILED" |
 | Tag search still listed the deleted default security group | The Resource Groups Tagging API index lags behind deletions | Confirmed with the EC2 API (`InvalidGroup.NotFound`); use the service's own API as the final check |
+| `simulate-custom-policy` → `InvalidInput: Policy input list item 1 has invalid content` | `--policy-input-list file://policy.json` reads the file as a JSON *list*, not as one policy document | Passed the policy text itself: `--policy-input-list "$(cat policy.json)"` |
+| A glob in a test loop turned `*` into a file name (`backend.tf`) | The shell expanded the unquoted `*` resource | `set -f` (or quote it) before passing `*` as an ARN |
+| Scheduled drift run started at 07:41 UTC, not 06:17 | GitHub delays scheduled workflows when it is busy | Expected: the drift check is "about daily", not exact. A missed day would show as a gap in the run list |
 
 ## 9. Security considerations
 
@@ -526,13 +558,13 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 - The budget alert email is supplied from a git-ignored `terraform.tfvars`; only a placeholder example is committed.
 - **CI has no stored AWS keys.** GitHub Actions uses OIDC; roles trust only this repository (by immutable owner and repo IDs), only exact `sub` values, and only tokens issued for `sts.amazonaws.com`. Sessions last at most one hour.
 - **Separation of duties:** the pipeline can't modify IAM, CloudTrail, the account baseline or its own roles; those roots are applied only from the laptop.
-- **Accepted risk (owner: Olaolu Ohiomoba; review by Lab 1 Phase 8):** the plan role has `ReadOnlyAccess`, so a pull-request plan can read everything in the account, including state files. Compensating controls, which hold now that the repository is public:
+- **Closed in Phase 8A (was an accepted risk, owner: Olaolu Ohiomoba):** the plan role had `ReadOnlyAccess`, so a pull-request plan could read everything in the account, including state files. It now has only the 8 EC2 read actions CloudTrail showed it using (us-east-2), read access to the dev/prod state, and the dev/prod locks; a test on every pull request fails if it can read IAM, CloudTrail, other Regions, EC2 instances or the account / ci-identity state. It can still read the dev/prod network state, which a plan needs. The compensating controls below stay in place:
   - Only the repository owner can push branches, so only the owner's pull requests can assume the role.
   - Pull requests from forks get no OIDC token and no secrets, and their `GITHUB_TOKEN` is read-only (GitHub defaults, kept: "Run workflows from fork pull requests" off before going public; "Require approval for all external contributors" on after).
   - No workflow uses `pull_request_target`.
   - Role sessions last at most one hour, and every role assumption is recorded by CloudTrail.
 
-  Planned improvement: replace `ReadOnlyAccess` with a policy limited to what `envs/dev` and `envs/prod` plans actually read. Evidence: [p6-02](evidence/p6-02-actions-settings-before-public.png), [p6-03](evidence/p6-03-fork-pr-approval-public.png).
+  Evidence: [p6-02](evidence/p6-02-actions-settings-before-public.png), [p6-03](evidence/p6-03-fork-pr-approval-public.png); narrowing: [p8-01](evidence/p8-01-plan-role-discovery.txt) to [p8-07b](evidence/p8-07b-trust-test-permission-api.txt).
 - The AWS account ID is a GitHub Actions secret, so it is masked (`***`) in workflow logs and never appears in workflow files. Plan text is also redacted (`sed`) before it is posted as a comment, because log masking doesn't cover comments.
 - **Change control on `main`:** ruleset `protect-main` (no bypass, including for the owner) requires a pull request and 5 passing checks; force pushes and deletion are blocked. Prod deployments need a required reviewer's approval; environments accept deployments only from `main`.
 - **Supply chain:** third-party actions are pinned to full commit SHAs; Terraform and Checkov versions are pinned; gitleaks is checksum-verified; `terraform init -lockfile=readonly` refuses provider changes that aren't in the committed lock file. Workflow tokens default to `contents: read`; only jobs that need it get `id-token: write` or `pull-requests: write`.
@@ -590,6 +622,9 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | Concurrent-change protection | CM-3 | A held state lock stops the drift job, which fails without raising a false drift issue | p7-20, p7-21 |
 | System recovery and reconstitution | CP-10, CM-2(2) | Dev destroyed and rebuilt from code with no manual steps; re-plan and drift run show no changes | p7-35, p7-37, p7-38 |
 | Recovery tested (no formal contingency plan in this lab) | CP-4 | The rebuild and every drill were run against the live environment and recorded | p7-33..p7-38b |
+| Least privilege for CI (plan role) | AC-6 | `ReadOnlyAccess` replaced by 8 EC2 reads in us-east-2 plus dev/prod state and locks; 14/14 allows and 16/16 denies in the simulator | p8-02, p8-04 |
+| Review of privileges | AC-6(7) | The plan role's permissions were reviewed against what it actually called (CloudTrail) and the excess removed | p8-01, p8-05b |
+| Testing of changes (permissions) | CM-3(2) | Policy validated and simulated before the apply; a permission test on every pull request blocks the merge if the role is allowed more than intended | p8-02, p8-07, p8-07b |
 
 **CIS AWS Foundations Benchmark alignment (Phase 4):** CloudTrail enabled (single-Region; deviation documented above), CloudTrail log file validation enabled, S3 Block Public Access at the account level, EBS default encryption enabled, and the default security group restricts all traffic. Not yet covered: VPC flow logs, CloudTrail encryption with KMS, CloudTrail integration with CloudWatch Logs.
 
@@ -650,7 +685,10 @@ See the [cost log](../../docs/cost-log.md).
 - Give the IAM simulator the same context as the real call, or you may be looking at the wrong policy.
 - A status message must report what it claims to report: the apply summary used the job's status, not the apply's.
 - Infrastructure IDs are disposable; rebuilding from code is the proof that nothing important was done by hand.
+- Build a least-privilege policy from what the identity actually called (CloudTrail), not from what it might need.
+- Test what a role must **not** do, and keep testing it: a permission that quietly widens again breaks nothing, so only a deny test notices.
+- A "deny" test must check *why* the call failed: "not found" or a typo is not a denial.
 
 ## 14. Next
 
-Phase 8: wrap-up. Narrow the plan role's `ReadOnlyAccess`; validate CloudTrail digest files; decide on the AWS default VPC and the OIDC trust-test workflow; check actual costs; final README, control matrix and evidence review.
+Phase 8: wrap-up. Done: 8A narrowed the plan role. Still to do: validate CloudTrail digest files; decide on the AWS default VPC and the OIDC trust-test workflow; check actual costs; final README, control matrix and evidence review.
