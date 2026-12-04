@@ -24,7 +24,7 @@ Method notes: a large sample of the most relevant postings, not all listings; sk
 
 | # | Lab | Problem it solves | Status |
 | --- | --- | --- | --- |
-| 1 | [Terraform foundation and keyless CI/CD](labs/01-foundation/) | Hand-built, unreviewed infrastructure and long-lived cloud keys | In progress (Phases 1–7 complete: pipelines with security gates, drift detection, failure drills, rebuild from code; next: wrap-up) |
+| 1 | [Terraform foundation and keyless CI/CD](labs/01-foundation/) | Hand-built, unreviewed infrastructure and long-lived cloud keys | In progress (Phases 1–7 complete: pipelines with security gates, drift detection, failure drills, rebuild from code; Phase 8 wrap-up under way: CI plan role narrowed to least privilege) |
 | 2 | Highly available, self-healing web tier | A single server that fails under load | Planned |
 | 3 | Kubernetes platform: limits, autoscaling, GitOps | Runaway workloads and unsafe releases | Planned |
 | 4 | Observability and incident response | Outages found by customers first | Planned |

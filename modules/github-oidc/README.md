@@ -50,9 +50,11 @@ module "github_oidc" {
   github_repository = "Olaolu-Ohiomoba/olaolu-aws-project"
   roles = {
     "olaolu-gha-plan" = {
-      description         = "Read-only Terraform plan from pull requests"
-      subjects            = ["pull_request"]
-      managed_policy_arns = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
+      description = "Read-only Terraform plan from pull requests"
+      subjects    = ["pull_request"]
+      # Prefer a scoped inline policy (Lab 1 Phase 8A) over a broad managed one such as
+      # ReadOnlyAccess; managed_policy_arns is still supported.
+      inline_policy_json = data.aws_iam_policy_document.plan_permissions.json
     }
   }
 }
