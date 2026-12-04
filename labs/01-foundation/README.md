@@ -16,7 +16,7 @@
   - All three environments (account, dev, prod) plan as **no changes** against AWS.
   - **Keyless CI:** GitHub Actions assumes AWS roles through OIDC with **no stored AWS keys**. A pull-request workflow obtained temporary credentials as `olaolu-gha-plan`; every disallowed combination (wrong role, branch push) was **denied**.
   - Least privilege proven with **11 of 11 IAM policy-simulator tests**: the apply role can manage only VPC networking in us-east-2 and only the dev/prod state files.
-  - **Pipelines:** every pull request runs 5 required checks (format/validate, plan dev, plan prod, Checkov, gitleaks) and gets a redacted plan comment per environment; nothing reaches `main` without a pull request.
+  - **Pipelines:** every pull request runs 6 required checks (format/validate, plan dev, plan prod, Checkov, gitleaks, and since 8F the OIDC trust test with the plan-role permission test) and gets a redacted plan comment per environment; nothing reaches `main` without a pull request.
   - **Real change delivered through the pipeline:** a tag change planned as **0 to add, 9 to change, 0 to destroy** per environment; dev applied automatically, prod waited for approval. AWS showed prod at **0 of 9** tagged before approval and **9 of 9** after.
   - **Gates proven by breaking them:** a formatting error and a deliberate SSH-open-to-the-internet security group were both **blocked from merging**; the insecure change never reached AWS.
   - **Drift detection:** a daily read-only plan of dev and prod opens a GitHub issue when AWS no longer matches the code, and closes it once they match again. A console change on dev was **detected, repaired through the pipeline, and the issue closed automatically**. The drill also exposed a blind spot (rules added to the default security group were invisible), which was fixed in the module.
@@ -133,7 +133,7 @@ flowchart LR
 
 The identity roots (`bootstrap`, `envs/account`, `ci-identity`) are applied only from the laptop; the pipeline can never change its own permissions.
 
-**Phase 6: pipelines.** A change reaches AWS only through a pull request that passes five required checks, then a merge to `main`. Dev applies automatically; prod waits for a human approval and runs only if dev succeeded.
+**Phase 6: pipelines.** A change reaches AWS only through a pull request that passes the required checks (five from Phase 6; the OIDC trust test became the sixth in 8F), then a merge to `main`. Dev applies automatically; prod waits for a human approval and runs only if dev succeeded.
 
 ```mermaid
 flowchart LR
@@ -154,9 +154,11 @@ flowchart LR
     FV --> PP
     PD -. "redacted plan comment" .-> PR
     PP -. "redacted plan comment" .-> PR
+    PR --> TT["trust-test (OIDC trust test workflow)<br/>plan-role permission test<br/>required since 8F"]
 
-    RS{"Ruleset protect-main<br/>all 5 checks green?<br/>no bypass"}
+    RS{"Ruleset protect-main<br/>all 6 checks green?<br/>no bypass"}
     CHECKS --> RS
+    TT --> RS
     RS -- "no" --> BLK["Merge blocked"]
     RS -- "yes: merge commit" --> MAIN["main"]
 
@@ -248,7 +250,7 @@ labs/01-foundation/
 | Immutable subject format (`owner@ID/repo@ID`) | IDs are never reused, so a deleted or renamed repo's name can't be claimed to assume the roles | Two numeric IDs to look up; they are public |
 | Plan role (Phases 5–7): `ReadOnlyAccess` plus write only to `*.tflock` objects | `terraform plan` can read everything it manages and take the state lock, but can change nothing | Pull-request plans could read the whole account (accepted risk until Phase 8A) |
 | Plan role (Phase 8A): **only the 8 EC2 Describe actions CloudTrail showed it using** (us-east-2), list the state bucket, read dev/prod state, get/put/delete only the dev/prod locks | Least privilege built from observed calls, not guesses; can't read IAM, CloudTrail, other Regions, EC2 instance data or the account / ci-identity state | A module that reads more (e.g. Lab 2 instances) fails the PR plan with `UnauthorizedOperation`, and the action is added on purpose |
-| Permission regression test in the trust-test workflow on every pull request | A re-attached `ReadOnlyAccess` would keep every plan green; this test turns it red | 9 live AWS calls per pull request; any non-denial error counts as a failure, not a pass |
+| Permission regression test in the trust-test workflow on every pull request, a **required** check since 8F | A re-attached `ReadOnlyAccess` would keep every plan green; this test turns it red and blocks the merge | 9 live AWS calls per pull request; any non-denial error counts as a failure, not a pass |
 | Apply role: custom least-privilege policy instead of `PowerUserAccess` | Can manage only VPC networking in us-east-2 and only the dev/prod state files; can't touch IAM, CloudTrail, other state, or launch compute | A missing permission will show up as `AccessDenied` in the pipeline and must be added deliberately |
 | Apply role trusts GitHub environments `dev` and `prod` | Environments can require approval and restrict deployment to `main` | Needed a public repository on GitHub Free (decided below) |
 | Account ID kept in a GitHub secret, not in workflow files | GitHub masks secret values in logs | One setting to maintain |
@@ -394,6 +396,7 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 | 8C-3/4 | Kept the OIDC trust-test workflow (it now holds the permission test); removed stale local staging copies; redrew the guide's architecture figure | Decisions recorded | this section |
 | 8D | End-of-lab inventory of everything left in AWS; removed two old git-ignored saved plan files from the laptop | 21 tagged resources, all in Terraform and kept on purpose; **0** instances, NAT gateways, Elastic IPs, volumes, snapshots, load balancers, endpoints, network interfaces, customer KMS keys, log groups; 2 VPCs | [p8-13](evidence/p8-13-end-of-lab-inventory.txt) |
 | 8E | Final README, control matrix and guide | Lab 1 complete | this section |
+| 8F | Review found the permission test could fail without blocking a merge (`trust-test` was not required). Made `trust-test` a required check; pinned its AWS credentials action to the same commit SHA as the other workflows (was a movable tag) | Ruleset requires **6** checks (API); this PR's 6 checks green, permission test 9/9 | [p8-14](evidence/p8-14-ruleset-trust-test-required.png), [p8-14b](evidence/p8-14b-ruleset-trust-test-required-api.txt) |
 
 ## 7. Testing and validation
 
@@ -575,7 +578,7 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 
   Evidence: [p6-02](evidence/p6-02-actions-settings-before-public.png), [p6-03](evidence/p6-03-fork-pr-approval-public.png); narrowing: [p8-01](evidence/p8-01-plan-role-discovery.txt) to [p8-07b](evidence/p8-07b-trust-test-permission-api.txt).
 - The AWS account ID is a GitHub Actions secret, so it is masked (`***`) in workflow logs and never appears in workflow files. Plan text is also redacted (`sed`) before it is posted as a comment, because log masking doesn't cover comments.
-- **Change control on `main`:** ruleset `protect-main` (no bypass, including for the owner) requires a pull request and 5 passing checks; force pushes and deletion are blocked. Prod deployments need a required reviewer's approval; environments accept deployments only from `main`.
+- **Change control on `main`:** ruleset `protect-main` (no bypass, including for the owner) requires a pull request and 6 passing checks (the sixth, `trust-test`, added in 8F); force pushes and deletion are blocked. Prod deployments need a required reviewer's approval; environments accept deployments only from `main`.
 - **Supply chain:** third-party actions are pinned to full commit SHAs; Terraform and Checkov versions are pinned; gitleaks is checksum-verified; `terraform init -lockfile=readonly` refuses provider changes that aren't in the committed lock file. Workflow tokens default to `contents: read`; only jobs that need it get `id-token: write` or `pull-requests: write`.
 - **Security scanning:** Checkov scans Terraform and workflow files and gitleaks scans the full git history on every pull request; both are required checks. 13 Checkov findings are accepted inline, each with a reason and the lab that will review it (KMS encryption, multi-Region trail, cross-Region replication, access logging, flow logs, CloudWatch delivery, SNS, event notifications).
 - **Closed in Phase 7A (found in 6F):** the apply role could add rules to existing security groups (`ec2:AuthorizeSecurityGroupIngress`). It now has only the `Revoke*` actions: the pipeline can remove a rule (proven in 7C, when it revoked a console-added rule) but can't open one. Rules come back, scoped by condition, only when a lab needs them.
@@ -614,7 +617,7 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | Prohibit non-privileged users from executing privileged functions | AC-6(10) | Apply role can't call IAM or stop CloudTrail (simulator tests 4–5) | p5-07 |
 | Separation of duties | AC-5 | Identity and audit roots applied only from the laptop; the pipeline can't change its own permissions | p5-07 |
 | Access enforcement (CI trust) | AC-3 | Exact-match `sub`/`aud` trust; wrong branch and wrong role denied with real tokens | p5-10, p5-11 |
-| Configuration change control (pipeline) | CM-3 | Ruleset `protect-main`: pull request and 5 checks required, no bypass; direct push rejected | p6-08, p6-09, p6-29b |
+| Configuration change control (pipeline) | CM-3 | Ruleset `protect-main`: pull request and 6 checks required (5 in Phase 6, `trust-test` added in 8F), no bypass; direct push rejected | p6-08, p6-09, p6-29b, p8-14b |
 | Impact analysis before change | CM-4 | Plan for dev and prod posted on every pull request; dev applied and checked before prod | p6-11, p6-21, p6-24 |
 | Access restrictions for change (approval) | CM-5 | Prod environment: required reviewer, deploys from `main` only, admin bypass off | p6-05, p6-06, p6-23 |
 | Developer testing and evaluation | SA-11 | fmt/validate and Checkov run on every pull request; failures block the merge | p6-15, p6-32, p6-33 |
@@ -634,7 +637,7 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | Recovery tested (no formal contingency plan in this lab) | CP-4 | The rebuild and every drill were run against the live environment and recorded | p7-33..p7-38b |
 | Least privilege for CI (plan role) | AC-6 | `ReadOnlyAccess` replaced by 8 EC2 reads in us-east-2 plus dev/prod state and locks; 14/14 allows and 16/16 denies in the simulator | p8-02, p8-04 |
 | Review of privileges | AC-6(7) | The plan role's permissions were reviewed against what it actually called (CloudTrail) and the excess removed | p8-01, p8-05b |
-| Testing of changes (permissions) | CM-3(2) | Policy validated and simulated before the apply; a permission test on every pull request blocks the merge if the role is allowed more than intended | p8-02, p8-07, p8-07b |
+| Testing of changes (permissions) | CM-3(2) | Policy validated and simulated before the apply; a permission test on every pull request (required check since 8F) blocks the merge if the role is allowed more than intended | p8-02, p8-07, p8-07b, p8-14b |
 
 **CIS AWS Foundations Benchmark alignment (Phase 4):** CloudTrail enabled (single-Region; deviation documented above), CloudTrail log file validation enabled, S3 Block Public Access at the account level, EBS default encryption enabled, and the default security group restricts all traffic (in every VPC in the Region since 8C removed the AWS default VPC, whose default security group did not). Not yet covered: VPC flow logs, CloudTrail encryption with KMS, CloudTrail integration with CloudWatch Logs.
 
@@ -680,7 +683,7 @@ This lab was designed to cost almost nothing to run, and to show where cloud bil
 | Human access | A new account; console access only | Google sign-in with 2-Step Verification and a passkey; CLI through short-lived `aws login` credentials; **0** IAM users or access keys |
 | Infrastructure | Nothing in code | Account baseline, dev and prod networks, state bucket and CI identity all in Terraform; all **5** roots plan as **no changes** at the end of the lab ([p8-13](evidence/p8-13-end-of-lab-inventory.txt)) |
 | Rebuild | Not possible | Dev destroyed (**13**) and rebuilt (**13**) from code alone; re-plan and drift check clean |
-| Delivery | Manual | Every change through a pull request with **5** required checks; dev applies on merge, prod after approval; direct pushes to `main` rejected |
+| Delivery | Manual | Every change through a pull request with **6** required checks; dev applies on merge, prod after approval; direct pushes to `main` rejected |
 | CI credentials | — | GitHub OIDC: **no stored AWS keys**; two roles, each least privilege and tested (plan role **14/14** allows, **16/16** denies; regression test on every PR) |
 | Security gates | — | Open-SSH change, fake secret and formatting error each **blocked from merging**; a change needing a missing permission was **denied** before anything was created |
 | Drift | Unknown | Daily check; a console change was detected, repaired through the pipeline and the issue closed automatically |
