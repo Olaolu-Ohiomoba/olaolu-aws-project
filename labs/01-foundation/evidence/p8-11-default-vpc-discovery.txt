@@ -1,0 +1,62 @@
+Lab 1 Phase 8C-1: AWS default VPC, read-only discovery before a decision (2026-12-04, laptop). Account ID redacted.
+
+$ aws ec2 describe-account-attributes --attribute-names default-vpc   -> vpc-024639f5780528219
+
+== VPC ==
+-----------------------------------------------------------------
+|                         DescribeVpcs                          |
++----------------+------------+-------+-------------------------+
+|      CIDR      | IsDefault  | Tags  |          VpcId          |
++----------------+------------+-------+-------------------------+
+|  172.31.0.0/16 |  True      |  None |  vpc-024639f5780528219  |
++----------------+------------+-------+-------------------------+
+== Subnets (MapPublicIpOnLaunch = True: anything launched here gets a public IPv4 address) ==
+-----------------------------------------------------------------------------
+|                              DescribeSubnets                              |
++------------+-----------------+----------------------------+---------------+
+|     AZ     |      CIDR       |            Id              |  MapPublicIp  |
++------------+-----------------+----------------------------+---------------+
+|  us-east-2a|  172.31.0.0/20  |  subnet-0c9d09e7a93fe7c93  |  True         |
+|  us-east-2b|  172.31.16.0/20 |  subnet-0556b3423f4d12196  |  True         |
+|  us-east-2c|  172.31.32.0/20 |  subnet-0acf3fac147f71b74  |  True         |
++------------+-----------------+----------------------------+---------------+
+== Internet gateway ==
+----------------------------------------
+|       DescribeInternetGateways       |
++------------------------+-------------+
+|           Id           |    State    |
++------------------------+-------------+
+|  igw-06e2ada64942ca03c |  available  |
++------------------------+-------------+
+== Route table (0.0.0.0/0 -> internet gateway: every subnet is public) ==
+--------------------------------------------
+|            DescribeRouteTables           |
++----------------+-------------------------+
+|      Dest      |         Target          |
++----------------+-------------------------+
+|  172.31.0.0/16 |  local                  |
+|  0.0.0.0/0     |  igw-06e2ada64942ca03c  |
++----------------+-------------------------+
+== Default security group rules (AWS default: all traffic from itself inbound, all outbound) ==
+-------------------------------------------
+|         DescribeSecurityGroups          |
++----------------+------------------------+
+|  Id            |  sg-0f5238cf8b9f45549  |
+|  InboundRules  |  1                     |
+|  InboundSource |  sg-0f5238cf8b9f45549  |
+|  Name          |  default               |
+|  OutboundRules |  1                     |
+|  OutboundTo    |  0.0.0.0/0             |
++----------------+------------------------+
+== In use? ==
+network interfaces: 0   instances: 0   VPC endpoints: 0   NAT gateways: 0
+
+== Permission check with --dry-run (no change made; DryRunOperation = would be allowed) ==
+  aws ec2 delete-vpc                   --dry-run  -> DryRunOperation
+  aws ec2 delete-subnet                --dry-run  -> DryRunOperation
+  aws ec2 detach-internet-gateway      --dry-run  -> DryRunOperation
+  aws ec2 delete-internet-gateway      --dry-run  -> DryRunOperation
+
+Findings: not managed by Terraform, untagged, unused (0 interfaces). Every subnet is public and auto-assigns public IPs;
+the default security group allows all traffic between members and all outbound (CIS: the default security group of every VPC
+should restrict all traffic: this one does not). Deletion is permitted for the CLI role.

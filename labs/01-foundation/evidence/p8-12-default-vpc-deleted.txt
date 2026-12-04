@@ -1,0 +1,47 @@
+Lab 1 Phase 8C-2: AWS default VPC deleted (laptop CLI, AccountFullAccessRole, Olu approved; started 2026-12-04T14:17:11Z). Account ID redacted.
+Why: unused, outside Terraform, every subnet public with auto-assigned public IPs, default security group not restricted (p8-11).
+Undo if ever needed: aws ec2 create-default-vpc (new IDs, same layout).
+
+$ aws ec2 detach-internet-gateway --internet-gateway-id igw-06e2ada64942ca03c --vpc-id vpc-024639f5780528219
+  (no output = success)
+$ aws ec2 delete-internet-gateway --internet-gateway-id igw-06e2ada64942ca03c
+  (no output = success)
+$ aws ec2 delete-subnet --subnet-id subnet-0c9d09e7a93fe7c93
+  (no output = success)
+$ aws ec2 delete-subnet --subnet-id subnet-0556b3423f4d12196
+  (no output = success)
+$ aws ec2 delete-subnet --subnet-id subnet-0acf3fac147f71b74
+  (no output = success)
+$ aws ec2 delete-vpc --vpc-id vpc-024639f5780528219
+  (no output = success)
+
+Verification (read-only):
+== default-vpc account attribute (expect none) ==
+none
+== all VPCs in us-east-2 (expect only olaolu-dev-vpc and olaolu-prod-vpc) ==
+-------------------------------------------------------------------------
+|                             DescribeVpcs                              |
++--------------+----------+-------------------------+-------------------+
+|     CIDR     | Default  |           Id            |       Name        |
++--------------+----------+-------------------------+-------------------+
+|  10.10.0.0/16|  False   |  vpc-0eb215547e3062d71  |  olaolu-dev-vpc   |
+|  10.20.0.0/16|  False   |  vpc-08475e8b4bd9b4976  |  olaolu-prod-vpc  |
++--------------+----------+-------------------------+-------------------+
+== old VPC ID (expect InvalidVpcID.NotFound) ==
+InvalidVpcID.NotFound) when calling the DescribeVpcs operation: The vpc ID 'vpc-024639f5780528219' does not exist
+== leftovers in 172.31.0.0/16 (expect 0 subnets, 0 security groups, 0 internet gateways unattached) ==
+subnets: 0  security groups: 0  unattached IGWs in account: 0
+
+Our networks untouched (terraform plan -detailed-exitcode in envs/dev and envs/prod):
+dev plan exit 0 : No changes. Your infrastructure matches the configuration.
+prod plan exit 0 : No changes. Your infrastructure matches the configuration.
+
+CloudTrail (lookup-events, write events since the start, ec2 only; delivered a few minutes later):
+  2026-12-04T14:17:13Z DetachInternetGateway AccountFullAccessRole ok
+  2026-12-04T14:17:15Z DeleteInternetGateway AccountFullAccessRole ok
+  2026-12-04T14:17:17Z DeleteSubnet AccountFullAccessRole ok
+  2026-12-04T14:17:19Z DeleteSubnet AccountFullAccessRole ok
+  2026-12-04T14:17:21Z DeleteSubnet AccountFullAccessRole ok
+  2026-12-04T14:17:22Z DeleteVpc AccountFullAccessRole ok
+  2026-12-04T14:17:22Z DeleteVpcResourceDeletion None ok
+  (DeleteVpcResourceDeletion = AWS removing the VPC's default security group, route table and network ACL with it)

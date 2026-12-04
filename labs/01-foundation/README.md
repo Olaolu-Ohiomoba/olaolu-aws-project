@@ -389,6 +389,9 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 | 8B-1 | `aws cloudtrail validate-logs` over the trail's whole life (from 2026-12-01) | **68/68 digest files valid, 346/346 log files valid**: no log was altered, deleted or added afterwards | [p8-08](evidence/p8-08-cloudtrail-validate-logs.txt) |
 | 8B-2 | Prod network checked in AWS, the same checks as dev in 4C | 10.20.0.0/16; 4 subnets, no automatic public IPs; private route table local only; default security group **0/0** rules; **0** NAT gateways, Elastic IPs, network interfaces, instances | [p8-09](evidence/p8-09-prod-network-verified.txt) |
 | 8B-3 | Cost reframed as **Cost by design** (section 11); avoided-cost prices checked with the AWS Price List API; actual spend checked in Cost Explorer | Within the Free plan credit | section 11 |
+| 8C-1 | Read-only discovery of the AWS default VPC (created by AWS, never in Terraform); permissions checked with `--dry-run` | Unused (0 network interfaces); 3 public subnets that **auto-assign public IPs**; route to the internet; default security group **not restricted** (fails the CIS default-security-group check); deletion allowed | [p8-11](evidence/p8-11-default-vpc-discovery.txt) |
+| 8C-2 | Deleted it from the laptop CLI: detach and delete the internet gateway, 3 subnets, the VPC | `default-vpc` attribute **none**; only the dev and prod VPCs remain; dev and prod plans **no changes**; CloudTrail recorded the 6 calls | [p8-12](evidence/p8-12-default-vpc-deleted.txt) |
+| 8C-3/4 | Kept the OIDC trust-test workflow (it now holds the permission test); removed stale local staging copies; redrew the guide's architecture figure | Decisions recorded | this section |
 
 ## 7. Testing and validation
 
@@ -546,6 +549,7 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 | Tag search still listed the deleted default security group | The Resource Groups Tagging API index lags behind deletions | Confirmed with the EC2 API (`InvalidGroup.NotFound`); use the service's own API as the final check |
 | `simulate-custom-policy` → `InvalidInput: Policy input list item 1 has invalid content` | `--policy-input-list file://policy.json` reads the file as a JSON *list*, not as one policy document | Passed the policy text itself: `--policy-input-list "$(cat policy.json)"` |
 | A glob in a test loop turned `*` into a file name (`backend.tf`) | The shell expanded the unquoted `*` resource | `set -f` (or quote it) before passing `*` as an ARN |
+| CloudTrail showed none of the 8C delete calls straight after they ran | CloudTrail delivers events a few minutes late | Re-checked about 15 minutes later: all 6 calls present |
 | Scheduled drift run started at 07:41 UTC, not 06:17 | GitHub delays scheduled workflows when it is busy | Expected: the drift check is "about daily", not exact. A missed day would show as a gap in the run list |
 
 ## 9. Security considerations
@@ -574,7 +578,7 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 - **Security scanning:** Checkov scans Terraform and workflow files and gitleaks scans the full git history on every pull request; both are required checks. 13 Checkov findings are accepted inline, each with a reason and the lab that will review it (KMS encryption, multi-Region trail, cross-Region replication, access logging, flow logs, CloudWatch delivery, SNS, event notifications).
 - **Closed in Phase 7A (found in 6F):** the apply role could add rules to existing security groups (`ec2:AuthorizeSecurityGroupIngress`). It now has only the `Revoke*` actions: the pipeline can remove a rule (proven in 7C, when it revoked a console-added rule) but can't open one. Rules come back, scoped by condition, only when a lab needs them.
 - **Drift detection is a detective control:** a daily read-only plan of dev and prod. A console change is found within about a day and recorded as a GitHub issue; there is no real-time alerting yet (Lab 4). Only resources Terraform manages are compared; resources created outside Terraform are not seen.
-- **Known gap (owner: Olaolu Ohiomoba; review in Phase 8):** the AWS default VPC in us-east-2 still exists and is not managed by Terraform. Nothing uses it; removing or locking it down is planned.
+- **Closed in Phase 8C (was a known gap):** the AWS default VPC, created by AWS outside Terraform, had public subnets that auto-assign public IPs and an unrestricted default security group. It was unused and has been deleted, so a resource launched without a chosen subnet now fails instead of landing in a public network. Only the Terraform-managed dev and prod VPCs remain.
 
 ## 10. Controls and compliance
 
@@ -624,12 +628,13 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | Configuration change control (rollback) | CM-3 | Failed change rolled back with a revert pull request through the same checks and approvals | p7-30, p7-31 |
 | Concurrent-change protection | CM-3 | A held state lock stops the drift job, which fails without raising a false drift issue | p7-20, p7-21 |
 | System recovery and reconstitution | CP-10, CM-2(2) | Dev destroyed and rebuilt from code with no manual steps; re-plan and drift run show no changes | p7-35, p7-37, p7-38 |
+| Least functionality: unused public network removed | CM-7, SC-7 | AWS default VPC (public subnets, unrestricted default security group, outside Terraform) deleted; only managed VPCs remain | p8-11, p8-12 |
 | Recovery tested (no formal contingency plan in this lab) | CP-4 | The rebuild and every drill were run against the live environment and recorded | p7-33..p7-38b |
 | Least privilege for CI (plan role) | AC-6 | `ReadOnlyAccess` replaced by 8 EC2 reads in us-east-2 plus dev/prod state and locks; 14/14 allows and 16/16 denies in the simulator | p8-02, p8-04 |
 | Review of privileges | AC-6(7) | The plan role's permissions were reviewed against what it actually called (CloudTrail) and the excess removed | p8-01, p8-05b |
 | Testing of changes (permissions) | CM-3(2) | Policy validated and simulated before the apply; a permission test on every pull request blocks the merge if the role is allowed more than intended | p8-02, p8-07, p8-07b |
 
-**CIS AWS Foundations Benchmark alignment (Phase 4):** CloudTrail enabled (single-Region; deviation documented above), CloudTrail log file validation enabled, S3 Block Public Access at the account level, EBS default encryption enabled, and the default security group restricts all traffic. Not yet covered: VPC flow logs, CloudTrail encryption with KMS, CloudTrail integration with CloudWatch Logs.
+**CIS AWS Foundations Benchmark alignment (Phase 4):** CloudTrail enabled (single-Region; deviation documented above), CloudTrail log file validation enabled, S3 Block Public Access at the account level, EBS default encryption enabled, and the default security group restricts all traffic (in every VPC in the Region since 8C removed the AWS default VPC, whose default security group did not). Not yet covered: VPC flow logs, CloudTrail encryption with KMS, CloudTrail integration with CloudWatch Logs.
 
 ## 11. Cost by design
 
@@ -660,6 +665,7 @@ This lab was designed to cost almost nothing to run, and to show where cloud bil
 - Phases 1–2 created no AWS resources.
 - **Phase 4 resources are kept while Lab 1 continues** (they cost almost nothing, and the pipeline phases deploy to them). To remove them: `terraform destroy` in `envs/prod`, then `envs/dev`. For `envs/account`, decide first whether to keep the trail and the budget; the trail bucket must be emptied (all object versions) before it can be deleted.
 - **Phase 7:** the dev network was destroyed and rebuilt from code (7E). Removal was confirmed with the EC2 API, not only a tag search: the tagging index still listed the deleted default security group for a while. The drill branches were deleted after their pull requests closed; the 7D-2 resource was never created.
+- **Phase 8C:** the AWS default VPC was deleted with the CLI (it was never in Terraform). To restore one if a tool needs it: `aws ec2 create-default-vpc` (new IDs, same layout). Tools that assume a default VPC, such as Packer, must be given a subnet instead (Lab 2).
 - **Phase 5 identity is kept** (no cost; the pipelines use it). To remove: `terraform destroy` in `ci-identity/`, then delete the `AWS_ACCOUNT_ID` repository secret.
 - **The state bucket is intentionally kept**: it's shared infrastructure that every later lab's state will use, and it costs almost nothing.
 - To remove it at the very end of the portfolio: migrate or delete all state that uses it, remove `prevent_destroy`, empty every object version, then `terraform destroy` in `bootstrap/`.
@@ -704,7 +710,8 @@ This lab was designed to cost almost nothing to run, and to show where cloud bil
 - A "deny" test must check *why* the call failed: "not found" or a typo is not a denial.
 - A control that was switched on is not the same as a control that was exercised: log validation was enabled in Phase 4 but only proven in 8B.
 - Cost is a design decision: say what was avoided and why, not only what was spent.
+- Resources the provider creates for you are still your attack surface: find them, then manage or remove them.
 
 ## 14. Next
 
-Phase 8: wrap-up. Done: 8A narrowed the plan role; 8B validated the CloudTrail logs, checked the prod network and actual cost. Still to do: decide on the AWS default VPC; final README, control matrix and evidence review.
+Phase 8: wrap-up. Done: 8A narrowed the plan role; 8B validated the CloudTrail logs, checked the prod network and actual cost. 8C deleted the unused AWS default VPC. Still to do: cleanup check and final README, control matrix and evidence review.
