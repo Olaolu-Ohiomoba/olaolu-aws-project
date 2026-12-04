@@ -25,7 +25,7 @@ jobs:
       - name: Assume plan role
         id: plan
         continue-on-error: true
-        uses: aws-actions/configure-aws-credentials@v6.2.3
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/olaolu-gha-plan
           aws-region: us-east-2
@@ -69,7 +69,7 @@ jobs:
       - name: Assume apply role (no environment, so it must be denied)
         id: apply
         continue-on-error: true
-        uses: aws-actions/configure-aws-credentials@v6.2.3
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/olaolu-gha-apply
           aws-region: us-east-2

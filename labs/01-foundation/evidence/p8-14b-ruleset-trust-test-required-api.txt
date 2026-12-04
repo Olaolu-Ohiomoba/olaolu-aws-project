@@ -1,0 +1,14 @@
+Lab 1 Phase 8F: trust-test made a required check (GitHub public REST API, read 2026-12-04)
+
+Why: writing the KC-21 answer showed that the plan-role permission test (in trust-test) could go red
+without blocking a merge, because trust-test was not a required check. Olu added it to ruleset
+protect-main in the GitHub UI (screenshot p8-14).
+
+$ curl -sS https://api.github.com/repos/Olaolu-Ohiomoba/olaolu-aws-project/rules/branches/main
+  rules on main (ruleset 28561331): deletion, non_fast_forward, pull_request, required_status_checks
+  required_status_checks (integration 15368 = GitHub Actions):
+    fmt-validate, plan (dev), plan (prod), checkov, gitleaks, trust-test        (6; was 5)
+
+Also in this change: oidc-trust-test.yml now pins aws-actions/configure-aws-credentials to the full
+commit SHA used by the other workflows (dc15517bef6b1d2dbba9c6871a971c61ecfbc08e, tag v6.3.2,
+confirmed via the GitHub API), instead of the movable tag v6.2.3.
