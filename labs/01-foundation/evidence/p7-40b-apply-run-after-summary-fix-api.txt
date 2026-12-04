@@ -1,0 +1,15 @@
+Lab 1 Phase 7F: first run of the edited apply workflow, GitHub API record (public REST API, read 2026-12-03)
+
+PR #15 (branch phase7-docs, head de24013: 8414a36 ci summary fix + de24013 docs/evidence)
+  checks: fmt-validate, checkov, gitleaks, plan (dev), plan (prod), trust-test = success
+  plan (dev) / plan (prod) comments: "no changes" (dev planned against the rebuilt VPC); 12-digit numbers: 0
+  merged: main = 64ec6eb
+
+Apply run 47230611582 (push, main 64ec6eb)  conclusion: success  total 1m 33s
+  apply (dev)   success  23:48:00Z-23:48:20Z  init success, plan success, terraform apply SKIPPED, Summary success
+  apply (prod)  success  23:49:05Z-23:49:28Z  init success, plan success, terraform apply SKIPPED, Summary success
+  prod approval: approved by Olaolu-Ohiomoba, comment "7F: workflow summary fix merged, dev no changes"
+  Summaries: "dev: no changes, apply skipped" / "prod: no changes, apply skipped"  [p7-40]
+
+Meaning: the edited Summary step (steps.apply.outcome) runs cleanly. Its new wording for a real apply
+("changes applied" / "APPLY FAILED ...") was checked locally for every case; it will show on the next real change.

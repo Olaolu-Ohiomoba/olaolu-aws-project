@@ -1,0 +1,44 @@
+Lab 1 Phase 8A-A: what does the plan role actually call? (CloudTrail, read-only, 2026-12-04). Account ID redacted.
+
+$ aws cloudtrail lookup-events --lookup-attributes AttributeKey=Username,AttributeValue=GitHubActions \
+    --start-time 2026-12-01T00:00:00Z --query "Events[].CloudTrailEvent" --output json
+  then grouped by userIdentity.sessionContext.sessionIssuer.userName, eventSource and eventName (python3)
+
+Events with role session name GitHubActions since 2026-12-01: 1545
+
+== olaolu-gha-plan: 1133 events, 2026-12-01T22:10:14Z .. 2026-12-04T07:41:53Z
+  ec2.amazonaws.com      DescribeAvailabilityZones          42
+  ec2.amazonaws.com      DescribeInternetGateways           42
+  ec2.amazonaws.com      DescribeNetworkAcls                42
+  ec2.amazonaws.com      DescribeRouteTables               294
+  ec2.amazonaws.com      DescribeSecurityGroups             84
+  ec2.amazonaws.com      DescribeSubnets                   168
+  ec2.amazonaws.com      DescribeVpcAttribute              126
+  ec2.amazonaws.com      DescribeVpcs                       42
+  sts.amazonaws.com      GetCallerIdentity                 293
+
+== olaolu-gha-apply: 412 events, 2026-12-02T14:48:50Z .. 2026-12-03T23:49:24Z
+  ec2.amazonaws.com      CreateDhcpOptions                   1
+  ec2.amazonaws.com      CreateTags                         18
+  ec2.amazonaws.com      DeleteTags                          1
+  ec2.amazonaws.com      DescribeAvailabilityZones          13
+  ec2.amazonaws.com      DescribeInternetGateways           15
+  ec2.amazonaws.com      DescribeNetworkAcls                16
+  ec2.amazonaws.com      DescribeRouteTables                98
+  ec2.amazonaws.com      DescribeSecurityGroups             35
+  ec2.amazonaws.com      DescribeSubnets                    60
+  ec2.amazonaws.com      DescribeVpcAttribute               48
+  ec2.amazonaws.com      DescribeVpcs                       16
+  ec2.amazonaws.com      RevokeSecurityGroupIngress          1
+  sts.amazonaws.com      GetCallerIdentity                  90
+
+Errors: [('olaolu-gha-apply', 'CreateDhcpOptions', 'Client.UnauthorizedOperation', '2026-12-03T21:40:25Z')]
+
+Findings:
+- The plan role made only 8 distinct EC2 read calls (all Describe*) plus sts:GetCallerIdentity
+  (which needs no permission). No IAM, CloudTrail, S3-management, KMS or other service calls.
+- ReadOnlyAccess grants read on hundreds of services; the plan role uses 8 actions of one.
+- Limit: S3 object reads (state file GetObject, lock Put/Delete) are data events, which this
+  trail does not record (cost). The S3 permissions come from the backend configuration instead:
+  bucket olaolu-aws-project-tfstate-afbd78, keys dev/ and prod/terraform.tfstate, use_lockfile = true.
+- The OIDC trust test (oidc-trust-test.yml) only calls sts get-caller-identity with the plan role.

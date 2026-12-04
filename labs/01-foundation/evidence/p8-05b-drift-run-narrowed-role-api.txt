@@ -1,0 +1,19 @@
+Lab 1 Phase 8A-D1: drift run with the narrowed plan role (GitHub public REST API + CloudTrail, read 2026-12-04)
+
+Run 47320269665  Terraform drift  workflow_dispatch on main (64ec6eb)  conclusion: success
+  started 10:54:22Z, finished 10:54:50Z (28 s)
+  drift (dev)   success  10:54:29Z-10:54:49Z
+  drift (prod)  success  10:54:29Z-10:54:47Z
+  every step success in both jobs: AWS credentials (OIDC, read-only plan role), terraform init,
+  terraform plan (drift check), Open, update or close the drift issue
+  open issues after the run: 0 (no drift, no false issue)
+  screenshot: p8-05-drift-run-narrowed-role.png
+
+CloudTrail, role session GitHubActions since 10:50Z, olaolu-gha-plan only (eventName, result, count):
+  DescribeAvailabilityZones ok 2   DescribeInternetGateways ok 2   DescribeNetworkAcls ok 2
+  DescribeRouteTables ok 14        DescribeSecurityGroups ok 4     DescribeSubnets ok 8
+  DescribeVpcAttribute ok 6        DescribeVpcs ok 2               GetCallerIdentity ok 12
+  errors (AccessDenied / UnauthorizedOperation): none
+
+Result: the drift check works end to end (OIDC trust + scoped policy + SCP + bucket policy)
+with ReadOnlyAccess removed. Same 8 EC2 actions as the discovery (p8-01), no denials.

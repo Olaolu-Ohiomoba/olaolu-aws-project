@@ -1,0 +1,36 @@
+Lab 1 Phase 8A-C: plan role narrowed, laptop apply in ci-identity (2026-12-04, Olu approved). Account ID redacted.
+
+$ terraform apply -lock-timeout=60s tfplan
+module.github_oidc.aws_iam_role_policy_attachment.managed["olaolu-gha-plan|arn:aws:iam::aws:policy/ReadOnlyAccess"]: Destroying... [id=olaolu-gha-plan/arn:aws:iam::aws:policy/ReadOnlyAccess]
+module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-plan"]: Modifying... [id=olaolu-gha-plan:olaolu-gha-plan-inline]
+module.github_oidc.aws_iam_role_policy_attachment.managed["olaolu-gha-plan|arn:aws:iam::aws:policy/ReadOnlyAccess"]: Destruction complete after 1s
+module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-plan"]: Modifications complete after 1s [id=olaolu-gha-plan:olaolu-gha-plan-inline]
+
+Apply complete! Resources: 0 added, 1 changed, 1 destroyed.
+
+Outputs:
+
+provider_arn = "arn:aws:iam::<account-id>:oidc-provider/token.actions.githubusercontent.com"
+role_arns = {
+  "olaolu-gha-apply" = "arn:aws:iam::<account-id>:role/olaolu-gha-apply"
+  "olaolu-gha-plan" = "arn:aws:iam::<account-id>:role/olaolu-gha-plan"
+}
+
+$ terraform plan -detailed-exitcode   (re-plan)
+No changes. Your infrastructure matches the configuration.
+exit code 0
+
+$ aws iam list-attached-role-policies --role-name olaolu-gha-plan
+{
+    "AttachedPolicies": []
+}
+$ aws iam list-role-policies --role-name olaolu-gha-plan
+{
+    "PolicyNames": [
+        "olaolu-gha-plan-inline"
+    ]
+}
+$ aws iam get-role-policy --role-name olaolu-gha-plan --policy-name olaolu-gha-plan-inline --query 'PolicyDocument.Statement[].Sid'
+ReadNetwork	ListStateBucket	ReadPipelineState	PipelineStateLocks
+
+Result: ReadOnlyAccess detached (0 managed policies); one inline policy with 4 statements; ci-identity re-plan no changes. Saved plan file deleted.

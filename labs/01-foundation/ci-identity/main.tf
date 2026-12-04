@@ -5,12 +5,44 @@ locals {
   pipeline_state_keys = ["dev/terraform.tfstate", "prod/terraform.tfstate"]
 }
 
-# Plan role: lets the plan role take and release Terraform's state lock (nothing else is writable).
-data "aws_iam_policy_document" "plan_state_lock" {
+# Plan role: exactly what a dev/prod network plan and the drift check read (Phase 8A).
+# Replaced the AWS-managed ReadOnlyAccess policy. The EC2 list is the set of calls the role
+# actually made, taken from CloudTrail (p8-01). A future module that reads more fails in the
+# PR plan with UnauthorizedOperation naming the action, which is then added here on purpose.
+data "aws_iam_policy_document" "plan_permissions" {
   statement {
-    sid       = "TerraformStateLockOnly"
-    actions   = ["s3:PutObject", "s3:DeleteObject"]
-    resources = ["arn:aws:s3:::${local.state_bucket}/*.tflock"]
+    sid = "ReadNetwork"
+    actions = [
+      "ec2:DescribeAvailabilityZones", "ec2:DescribeInternetGateways", "ec2:DescribeNetworkAcls",
+      "ec2:DescribeRouteTables", "ec2:DescribeSecurityGroups", "ec2:DescribeSubnets",
+      "ec2:DescribeVpcAttribute", "ec2:DescribeVpcs",
+    ]
+    resources = ["*"] # EC2 Describe actions don't support resource-level permissions
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [local.region]
+    }
+  }
+
+  statement {
+    sid       = "ListStateBucket"
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::${local.state_bucket}"]
+  }
+
+  # Read-only on the two pipeline state files: not account/, bootstrap/ or ci-identity/.
+  statement {
+    sid       = "ReadPipelineState"
+    actions   = ["s3:GetObject"]
+    resources = [for k in local.pipeline_state_keys : "arn:aws:s3:::${local.state_bucket}/${k}"]
+  }
+
+  # Take, read and release only the dev/prod state locks (was every *.tflock in the bucket).
+  statement {
+    sid       = "PipelineStateLocks"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = [for k in local.pipeline_state_keys : "arn:aws:s3:::${local.state_bucket}/${k}.tflock"]
   }
 }
 
@@ -82,9 +114,9 @@ module "github_oidc" {
       description = "GitHub Actions: read-only terraform plan from pull requests and the drift check"
       # environment:drift = the scheduled drift-detection workflow (Phase 7B). The GitHub
       # environment allows deployments from main only, so only merged workflow code gets this token.
-      subjects            = ["pull_request", "environment:drift"]
-      managed_policy_arns = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
-      inline_policy_json  = data.aws_iam_policy_document.plan_state_lock.json
+      subjects = ["pull_request", "environment:drift"]
+      # No managed policy: ReadOnlyAccess removed in Phase 8A (accepted risk closed).
+      inline_policy_json = data.aws_iam_policy_document.plan_permissions.json
     }
     "olaolu-gha-apply" = {
       description        = "GitHub Actions: terraform apply for dev/prod networks from approved environments"

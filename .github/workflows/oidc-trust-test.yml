@@ -35,6 +35,37 @@ jobs:
         if: steps.plan.outcome == 'success'
         run: aws sts get-caller-identity --query Arn --output text
 
+      # Phase 8A regression test: the plan role is least privilege, not ReadOnlyAccess.
+      # Fails the PR if a read it needs is denied, or if a read it must NOT have is allowed
+      # (for example if ReadOnlyAccess were attached again). Prints results only, never AWS output.
+      - name: Plan-role permission test (least privilege)
+        if: steps.plan.outcome == 'success'
+        env:
+          B: olaolu-aws-project-tfstate-afbd78
+        run: |
+          fail=0
+          echo "### Plan-role permission test" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Expected | Actual | Call |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          check() { # $1 = allow|deny, $2 = label, rest = command
+            want=$1; label=$2; shift 2
+            if out=$("$@" 2>&1); then got=allow
+            elif echo "$out" | grep -qE 'AccessDenied|UnauthorizedOperation|\(403\)|Forbidden'; then got=deny
+            else got=error; fi   # e.g. not found or throttled: a wrong test, not a pass
+            [ "$got" = "$want" ] || fail=1
+            echo "| $want | $got | $label |" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          check allow "ec2 describe-vpcs (us-east-2)"        aws ec2 describe-vpcs --region us-east-2 --max-results 5
+          check allow "s3 head-object dev state"            aws s3api head-object --bucket "$B" --key dev/terraform.tfstate
+          check deny  "ec2 describe-vpcs (us-east-1)"        aws ec2 describe-vpcs --region us-east-1 --max-results 5
+          check deny  "ec2 describe-instances"               aws ec2 describe-instances --region us-east-2 --max-results 5
+          check deny  "iam get-role"                         aws iam get-role --role-name olaolu-gha-plan
+          check deny  "cloudtrail describe-trails"           aws cloudtrail describe-trails --region us-east-2
+          check deny  "s3 list-buckets"                      aws s3api list-buckets
+          check deny  "s3 head-object account state"         aws s3api head-object --bucket "$B" --key account/terraform.tfstate
+          check deny  "s3 head-object ci-identity state"     aws s3api head-object --bucket "$B" --key ci-identity/terraform.tfstate
+          [ "$fail" -eq 0 ] && echo "PASS" || { echo "MISMATCH"; exit 1; }
+
       - name: Assume apply role (no environment, so it must be denied)
         id: apply
         continue-on-error: true
