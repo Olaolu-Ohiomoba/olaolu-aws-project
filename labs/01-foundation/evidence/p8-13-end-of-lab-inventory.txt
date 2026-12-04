@@ -1,0 +1,60 @@
+Lab 1 Phase 8D-1: end-of-lab inventory of what Lab 1 leaves in AWS (2026-12-04, laptop, read-only). Account ID redacted.
+Commands: resourcegroupstaggingapi get-resources; ec2/elbv2/kms/logs/lambda/rds describe/list calls; s3api list-buckets;
+cloudtrail describe-trails; iam list-roles / list-open-id-connect-providers / list-users; budgets describe-budgets.
+
+== A. Tagged resources (Resource Groups Tagging API, us-east-2), by Project/Environment and type ==
+  olaolu-aws-project   dev     ec2/internet-gateway         1
+  olaolu-aws-project   dev     ec2/route-table              2
+  olaolu-aws-project   dev     ec2/security-group           1
+  olaolu-aws-project   dev     ec2/subnet                   4
+  olaolu-aws-project   dev     ec2/vpc                      1
+  olaolu-aws-project   prod    ec2/internet-gateway         1
+  olaolu-aws-project   prod    ec2/route-table              2
+  olaolu-aws-project   prod    ec2/security-group           1
+  olaolu-aws-project   prod    ec2/subnet                   4
+  olaolu-aws-project   prod    ec2/vpc                      1
+  olaolu-aws-project   shared  cloudtrail/trail             1
+  olaolu-aws-project   shared  s3/olaolu-aws-project-cloudtrail-afbd78 1
+  olaolu-aws-project   shared  s3/olaolu-aws-project-tfstate-afbd78 1
+  total: 21
+== B. Billable-by-the-hour or easy-to-forget items (expect all 0) ==
+  ec2 describe-instances                           0
+  ec2 describe-nat-gateways                        0
+  ec2 describe-addresses                           0
+  ec2 describe-volumes                             0
+  ec2 describe-snapshots                           0
+  elbv2 describe-load-balancers                    0
+  ec2 describe-vpc-endpoints                       0
+  ec2 describe-network-interfaces                  0
+  ec2 describe-images                              0
+  kms list-aliases                                 0
+  logs describe-log-groups                         0
+  lambda list-functions                            0
+  rds describe-db-instances                        0
+== C. VPCs ==
+  vpc-0eb215547e3062d71	10.10.0.0/16	False	olaolu-dev-vpc
+  vpc-08475e8b4bd9b4976	10.20.0.0/16	False	olaolu-prod-vpc
+== D. S3 buckets ==
+  olaolu-aws-project-cloudtrail-afbd78
+  olaolu-aws-project-tfstate-afbd78
+== E. CloudTrail trails ==
+  olaolu-aws-project-trail	False	True
+== F. IAM: roles created by this project (olaolu-*), OIDC providers, IAM users, budgets ==
+  roles: olaolu-gha-apply	olaolu-gha-plan
+  OIDC providers: 1   IAM users: 0
+  budgets: olu's-aws-project-monthly	10.0
+
+Kept on purpose (all in Terraform, all tagged where AWS supports tags):
+  dev + prod networks (13 resources each incl. untagged associations; 9 taggable each) - Labs 2+ deploy into them; no hourly charge
+  state bucket + trail + trail log bucket (shared) - every later lab uses them; KB-sized storage
+  OIDC provider + olaolu-gha-plan + olaolu-gha-apply (IAM, global, not in the tagging API) - the pipelines use them
+  budget olu's-aws-project-monthly ($10) and account settings (EBS default encryption, S3 Block Public Access) - guardrails
+Nothing billable by the hour: 0 instances, NAT gateways, Elastic IPs, volumes, snapshots, load balancers, endpoints,
+network interfaces, AMIs, customer KMS keys, log groups, Lambda functions, RDS instances. Only 2 VPCs (no default VPC).
+
+8E: every Terraform root re-planned at the end of Lab 1 (terraform plan -detailed-exitcode, laptop, read-only):
+  bootstrap     exit 0  No changes. Your infrastructure matches the configuration.
+  envs/account  exit 0  No changes. Your infrastructure matches the configuration.
+  envs/dev      exit 0  No changes. Your infrastructure matches the configuration.
+  envs/prod     exit 0  No changes. Your infrastructure matches the configuration.
+  ci-identity   exit 0  No changes. Your infrastructure matches the configuration.
