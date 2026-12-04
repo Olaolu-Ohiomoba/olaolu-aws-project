@@ -1,0 +1,17 @@
+Lab 1 Phase 8B-1: CloudTrail log file integrity validation (2026-12-04, laptop, read-only). Account ID redacted.
+
+$ aws cloudtrail describe-trails  -> olaolu-aws-project-trail, LogFileValidationEnabled: true, bucket olaolu-aws-project-cloudtrail-afbd78, home us-east-2
+$ aws cloudtrail validate-logs --trail-arn <trail ARN> --start-time 2026-11-30T00:00:00Z   (45 s, exit code 0)
+
+Validating log files for trail arn:aws:cloudtrail:us-east-2:<account-id>:trail/olaolu-aws-project-trail between 2026-11-30T00:00:00Z and 2026-12-04T11:34:36Z
+
+Results requested for 2026-11-30T00:00:00Z to 2026-12-04T11:34:36Z
+Results found for 2026-12-01T14:41:55Z to 2026-12-04T10:41:55Z:
+
+68/68 digest files valid
+346/346 log files valid
+
+Meaning: every hourly digest file is signed by CloudTrail; each digest lists the SHA-256 hash of the log files delivered in that hour
+and the hash of the previous digest (a chain). 'valid' = the signature checks out and every log file matches its hash.
+A deleted, edited or inserted log file, or a broken digest chain, would be reported as INVALID or missing.
+Covers the trail's whole life: first logs 2026-12-01 14:41Z (Phase 4E) to the run time. Lab measurement.

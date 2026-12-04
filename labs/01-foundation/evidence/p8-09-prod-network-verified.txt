@@ -1,0 +1,114 @@
+Lab 1 Phase 8B-2: prod network verified in AWS (2026-12-04, laptop, read-only; same checks as dev's p4-03). Account ID redacted.
+
+== 1. VPC: range and tags (expect 10.20.0.0/16, Environment=prod) ==
+{
+    "VpcId": "vpc-08475e8b4bd9b4976",
+    "CIDR": "10.20.0.0/16",
+    "IsDefault": false,
+    "Tags": [
+        {
+            "Key": "Project",
+            "Value": "olaolu-aws-project"
+        },
+        {
+            "Key": "Owner",
+            "Value": "Olaolu-Ohiomoba"
+        },
+        {
+            "Key": "Name",
+            "Value": "olaolu-prod-vpc"
+        },
+        {
+            "Key": "ManagedBy",
+            "Value": "terraform"
+        },
+        {
+            "Key": "Repository",
+            "Value": "Olaolu-Ohiomoba/olaolu-aws-project"
+        },
+        {
+            "Key": "Environment",
+            "Value": "prod"
+        },
+        {
+            "Key": "Lab",
+            "Value": "01-foundation"
+        }
+    ]
+}
+== 2. Subnets: AZ, range, auto public IP (expect 2 public + 2 private, all MapPublicIp=false) ==
+-----------------------------------------------------------
+|                     DescribeSubnets                     |
++------------+-----------------+---------------+----------+
+|     AZ     |      CIDR       |  MapPublicIp  |  Tier    |
++------------+-----------------+---------------+----------+
+|  us-east-2a|  10.20.0.0/24   |  False        |  public  |
+|  us-east-2b|  10.20.1.0/24   |  False        |  public  |
+|  us-east-2a|  10.20.10.0/24  |  False        |  private |
+|  us-east-2b|  10.20.11.0/24  |  False        |  private |
++------------+-----------------+---------------+----------+
+== 3. Route tables (expect: public has 0.0.0.0/0 -> igw; private has ONLY local; main table unused) ==
+[
+    {
+        "Name": "olaolu-prod-public-rt",
+        "Main": null,
+        "Subnets": 2,
+        "Routes": [
+            [
+                "10.20.0.0/16",
+                "local"
+            ],
+            [
+                "0.0.0.0/0",
+                "igw-0eac46601d16b856c"
+            ]
+        ]
+    },
+    {
+        "Name": null,
+        "Main": true,
+        "Subnets": 0,
+        "Routes": [
+            [
+                "10.20.0.0/16",
+                "local"
+            ]
+        ]
+    },
+    {
+        "Name": "olaolu-prod-private-rt",
+        "Main": null,
+        "Subnets": 2,
+        "Routes": [
+            [
+                "10.20.0.0/16",
+                "local"
+            ]
+        ]
+    }
+]
+== 4. Internet gateway attached (expect 1, state available) ==
+----------------------------------------
+|       DescribeInternetGateways       |
++------------------------+-------------+
+|           Id           |    State    |
++------------------------+-------------+
+|  igw-0eac46601d16b856c |  available  |
++------------------------+-------------+
+== 5. Default security group (expect 0 inbound, 0 outbound rules) ==
+-------------------------------------------------
+|            DescribeSecurityGroups             |
++-----------------------+----------+------------+
+|        GroupId        | Inbound  | Outbound   |
++-----------------------+----------+------------+
+|  sg-01f1c9034634fcb6d |  0       |  0         |
++-----------------------+----------+------------+
+== 6. Hidden-cost check in prod VPC (expect 0 NAT gateways, 0 Elastic IPs, 0 network interfaces, 0 instances) ==
+NAT gateways:       0
+Elastic IPs (acct): 0
+Network interfaces: 0
+Instances:          0
+
+Result: VPC 10.20.0.0/16 tagged Environment=prod; 2 public + 2 private subnets across 2 AZs, no automatic public IPs;
+public route table 0.0.0.0/0 -> internet gateway; private route table local only (no internet path); the VPC's main route table
+has no subnets; default security group 0 inbound / 0 outbound rules; 0 NAT gateways, 0 Elastic IPs, 0 network interfaces, 0 instances.

@@ -38,7 +38,7 @@ Method notes: a large sample of the most relevant postings, not all listings; sk
 - **Everything as code:** Terraform, reviewed through pull requests; `main` accepts changes only through a pull request that passes format, plan, Checkov and gitleaks checks.
 - **No long-lived credentials:** people sign in with short-lived credentials (`aws login`); pipelines use OIDC federation.
 - **Security and compliance built in:** each lab maps its controls to NIST SP 800-53 Rev. 5 and CIS Benchmarks ("implements controls aligned to", never "certified"); see the [control matrix](docs/compliance/control-matrix.md).
-- **Cost-aware:** labs run in sessions and are destroyed afterwards; costs are logged in [docs/cost-log.md](docs/cost-log.md).
+- **Cost-aware:** each lab states its guardrails and the costs it avoids by design; labs with billable resources run in sessions and are destroyed afterwards, with their spend logged in [docs/cost-log.md](docs/cost-log.md).
 - **Operated, not just built:** each lab includes deliberate failures, troubleshooting and recovery.
 
 ## Repository layout
@@ -48,7 +48,7 @@ Method notes: a large sample of the most relevant postings, not all listings; sk
 ├── README.md              # this index
 ├── .github/workflows/     # PR checks, apply on merge (dev, then prod after approval)
 ├── docs/
-│   ├── cost-log.md        # every session: date, lab, hours, actual cost
+│   ├── cost-log.md        # spend for labs with billable resources (Lab 2 onward)
 │   └── compliance/
 │       └── control-matrix.md  # NIST 800-53 / CIS mapping across all labs
 ├── modules/               # reusable Terraform modules (network, account-baseline, github-oidc)
