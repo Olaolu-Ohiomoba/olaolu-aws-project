@@ -1,13 +1,13 @@
 # Lab 1: Terraform Foundation and Keyless CI/CD
 
-> **Status: in progress.** Phases 1–7 complete: account security, workstation setup, Terraform remote state in S3, reusable modules deploying dev and prod networks plus an account-wide security baseline, keyless CI identity (GitHub OIDC with least-privilege plan and apply roles), GitHub Actions pipelines (pull-request checks with security scans; apply on merge, dev automatically and prod after approval), and drift detection with deliberate failure drills and a rebuild of dev from code. Phase 8 (wrap-up) in progress: 8A narrowed the CI plan role to least privilege.
+> **Status: complete (2026-12-04).** Eight phases: account security, workstation setup, Terraform remote state in S3, reusable modules deploying dev and prod networks plus an account-wide security baseline, keyless CI identity (GitHub OIDC), GitHub Actions pipelines with security gates and a prod approval, drift detection with deliberate failure drills and a rebuild from code, and a wrap-up that narrowed the CI plan role to least privilege, proved audit-log integrity and removed the unmanaged default VPC.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
 
 - **Problem:** teams that build AWS resources by hand in the console, and deploy with a long-lived admin access key, end up with environments nobody can rebuild and a key that can leak.
-- **What this lab builds:** a secured AWS account; a workstation that reaches AWS and GitHub without stored passwords or keys; Terraform-managed infrastructure with its state in a hardened, versioned, encrypted, locked S3 bucket; then (next phases) a keyless GitHub Actions pipeline.
-- **Results so far (lab measurements):**
+- **What this lab builds:** a secured AWS account; a workstation that reaches AWS and GitHub without stored passwords or keys; Terraform-managed infrastructure with its state in a hardened, versioned, encrypted, locked S3 bucket; and a keyless GitHub Actions pipeline that plans every pull request, applies on merge (prod after approval) and checks daily for drift.
+- **Results (lab measurements):**
   - Zero long-lived credentials for people: AWS access uses short-lived role credentials; GitHub uses a passphrase-protected SSH key.
   - State bucket created from code: plan reviewed (**7 to add, 0 to destroy**), applied from the saved plan, then **7 of 7 security controls confirmed by AWS's own API responses**.
   - State locking proven: a second Terraform run was **refused** while the first held the lock.
@@ -301,7 +301,7 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 | 2.3 | AWS CLI v2 installed; signed in with `aws login` (no access keys; no IAM users exist) | [p2-03-aws-cli-identity.txt](evidence/p2-03-aws-cli-identity.txt) |
 | 2.4 | Terraform installed from HashiCorp's signed repository | [p2-04-terraform-version.txt](evidence/p2-04-terraform-version.txt) |
 | 2.5 | GitHub: 2FA, private email, SSH key, host fingerprint verified | [p2-05-github-ssh.txt](evidence/p2-05-github-ssh.txt), [p2-05-github-ssh-key.png](evidence/p2-05-github-ssh-key.png) |
-| 2.6 | Private repository created; first commit pushed after a secret scan | [p2-06-github-repo.png](evidence/p2-06-github-repo.png) |
+| 2.6 | Private repository created; first commit pushed after a secret scan | [p2-06-github-repo.png](evidence/p2-06-github-repo.png), [p2-07-lab1-architecture.png](evidence/p2-07-lab1-architecture.png) (Lab 1 README diagram rendering on GitHub) |
 
 ### Phase 3: Terraform remote state
 
@@ -356,7 +356,7 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 | 6E-A/B | Checkov baseline and triage: 15 findings (10 rules). Fixed 2 (abort incomplete uploads on the trail bucket, applied from the laptop; Availability Zones pinned by name); 13 skipped inline with a reason and review lab | Checkov **0 failed**; dev, prod and bootstrap plans no changes; account apply **0/1/0** | [p6-26](evidence/p6-26-checkov-baseline-and-triage.txt), [p6-27](evidence/p6-27-account-apply-f1.txt) |
 | 6E-C | Added `checkov` and `gitleaks` jobs (PR #5); made them required (5 checks in total); merged | Runs didn't start at first (GitHub incident); after close and reopen, **6 of 6 green**; apply run after merge: dev and prod no changes | [p6-27b](evidence/p6-27b-githubstatus-incident.png), [p6-28](evidence/p6-28-pr5-security-checks-green.png), [p6-29](evidence/p6-29-ruleset-required-checks-5.png), [p6-29b](evidence/p6-29b-required-checks-api.txt), [p6-31](evidence/p6-31-apply-run-6e-dev-prod.png), [p6-31a](evidence/p6-31a-dev-plan-no-changes.png), [p6-31b](evidence/p6-31b-apply-run-6e-api.txt) |
 | 6E-D | Deliberately insecure PR #6: a security group allowing SSH (tcp/22) from `0.0.0.0/0` in dev | `checkov` **failed** (CKV_AWS_24, CKV2_AWS_5), **merge blocked**, while `plan (dev)` passed with 1 to add; PR closed unmerged; nothing reached AWS | [p6-32](evidence/p6-32-insecure-pr-merge-blocked.png), [p6-33](evidence/p6-33-checkov-ckv-aws-24-log.png), [p6-33b](evidence/p6-33b-insecure-pr-blocked-api.txt), [p6-34](evidence/p6-34-insecure-pr-closed-unmerged.png) |
-| 6F | README, control matrix, evidence; merged through the pipeline | this section | this section |
+| 6F | README, control matrix, evidence; merged through the pipeline | Docs-only merge started **no** apply run (paths filter) | [p6-35](evidence/p6-35-pr7-docs-merge-no-apply.txt) |
 
 ### Phase 7: drift detection and failure drills
 
@@ -372,7 +372,7 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 | 7D-3 | Secret drill: PR #11 committed a fake API key | Required `gitleaks` check **failed**, merge blocked; closed unmerged. The CI log said only "leaks found: 1", so `--verbose` was added (PR #12): rule, file, line and commit now show, secret still `REDACTED` | [p7-22](evidence/p7-22-gitleaks-pr-merge-blocked.png), [p7-23](evidence/p7-23-gitleaks-log-finding.png), [p7-23b](evidence/p7-23b-gitleaks-log-verbose.png), [p7-23c](evidence/p7-23c-gitleaks-pr-blocked-api.txt), [p7-24](evidence/p7-24-gitleaks-pr-closed-unmerged.png), [p7-25](evidence/p7-25-gitleaks-pr-closed-api.txt) |
 | 7D-2 | AccessDenied drill: PR #13 added a DHCP options set (free, not attached) to dev; the apply role has no `ec2:CreateDhcpOptions`; merged on purpose | All PR checks green, plan **1 to add**. `apply (dev)` failed: **403 `UnauthorizedOperation`** (implicit deny); `apply (prod)` **skipped**; nothing created; CloudTrail logged the denied call. Revert PR #14: plans no changes; apply run green | [p7-26](evidence/p7-26-accessdenied-pr-plan-dev.png), [p7-27](evidence/p7-27-accessdenied-run-dev-failed-prod-skipped.png), [p7-28](evidence/p7-28-accessdenied-dev-apply-log.png), [p7-29](evidence/p7-29-accessdenied-diagnosis.txt), [p7-30](evidence/p7-30-revert-pr-plan-dev-no-changes.png), [p7-31](evidence/p7-31-revert-apply-run-green.png), [p7-32](evidence/p7-32-accessdenied-drill-api.txt) |
 | 7E | Destroyed and rebuilt dev from code (laptop, saved plans, each approved) | **13 destroyed** (11 s), prod untouched; **13 added** (15 s) with new IDs; re-plan no changes; default security group 0 rules; pipeline drift run green | [p7-33](evidence/p7-33-dev-before-destroy.txt), [p7-34](evidence/p7-34-dev-vpc-before-destroy.png), [p7-35](evidence/p7-35-dev-after-destroy.txt), [p7-36](evidence/p7-36-dev-vpc-after-destroy.png), [p7-37](evidence/p7-37-dev-rebuilt-verified.txt), [p7-38](evidence/p7-38-drift-run-green-after-rebuild.png), [p7-38b](evidence/p7-38b-drift-run-after-rebuild-api.txt) |
-| 7F | Apply summary fixed (reports the apply step's own outcome); README, control matrix, evidence | this section | this section |
+| 7F | Apply summary fixed (reports the apply step's own outcome); README, control matrix, evidence | Apply run after the fix: dev and prod no changes, summary wording correct | [p7-40](evidence/p7-40-apply-run-after-summary-fix.png), [p7-40b](evidence/p7-40b-apply-run-after-summary-fix-api.txt) |
 
 **Dev IDs changed in 7E.** The dev VPC is now `vpc-0eb215547e3062d71` (was `vpc-0a31f77e5e278fa19`); evidence from Phases 4–7D shows the old IDs. IDs are not part of the design; the code is.
 
@@ -392,6 +392,8 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 | 8C-1 | Read-only discovery of the AWS default VPC (created by AWS, never in Terraform); permissions checked with `--dry-run` | Unused (0 network interfaces); 3 public subnets that **auto-assign public IPs**; route to the internet; default security group **not restricted** (fails the CIS default-security-group check); deletion allowed | [p8-11](evidence/p8-11-default-vpc-discovery.txt) |
 | 8C-2 | Deleted it from the laptop CLI: detach and delete the internet gateway, 3 subnets, the VPC | `default-vpc` attribute **none**; only the dev and prod VPCs remain; dev and prod plans **no changes**; CloudTrail recorded the 6 calls | [p8-12](evidence/p8-12-default-vpc-deleted.txt) |
 | 8C-3/4 | Kept the OIDC trust-test workflow (it now holds the permission test); removed stale local staging copies; redrew the guide's architecture figure | Decisions recorded | this section |
+| 8D | End-of-lab inventory of everything left in AWS; removed two old git-ignored saved plan files from the laptop | 21 tagged resources, all in Terraform and kept on purpose; **0** instances, NAT gateways, Elastic IPs, volumes, snapshots, load balancers, endpoints, network interfaces, customer KMS keys, log groups; 2 VPCs | [p8-13](evidence/p8-13-end-of-lab-inventory.txt) |
+| 8E | Final README, control matrix and guide | Lab 1 complete | this section |
 
 ## 7. Testing and validation
 
@@ -663,14 +665,30 @@ This lab was designed to cost almost nothing to run, and to show where cloud bil
 ## 12. Cleanup
 
 - Phases 1–2 created no AWS resources.
-- **Phase 4 resources are kept while Lab 1 continues** (they cost almost nothing, and the pipeline phases deploy to them). To remove them: `terraform destroy` in `envs/prod`, then `envs/dev`. For `envs/account`, decide first whether to keep the trail and the budget; the trail bucket must be emptied (all object versions) before it can be deleted.
+- **Phase 4 resources are kept after Lab 1** (they cost almost nothing, and Lab 2 deploys into them). To remove them: `terraform destroy` in `envs/prod`, then `envs/dev`. For `envs/account`, decide first whether to keep the trail and the budget; the trail bucket must be emptied (all object versions) before it can be deleted.
 - **Phase 7:** the dev network was destroyed and rebuilt from code (7E). Removal was confirmed with the EC2 API, not only a tag search: the tagging index still listed the deleted default security group for a while. The drill branches were deleted after their pull requests closed; the 7D-2 resource was never created.
+- **End of Lab 1 (8D):** everything left is listed in [p8-13](evidence/p8-13-end-of-lab-inventory.txt) and kept on purpose; nothing bills by the hour. Saved plan files are deleted after each apply (they can hold state values).
 - **Phase 8C:** the AWS default VPC was deleted with the CLI (it was never in Terraform). To restore one if a tool needs it: `aws ec2 create-default-vpc` (new IDs, same layout). Tools that assume a default VPC, such as Packer, must be given a subnet instead (Lab 2).
 - **Phase 5 identity is kept** (no cost; the pipelines use it). To remove: `terraform destroy` in `ci-identity/`, then delete the `AWS_ACCOUNT_ID` repository secret.
 - **The state bucket is intentionally kept**: it's shared infrastructure that every later lab's state will use, and it costs almost nothing.
 - To remove it at the very end of the portfolio: migrate or delete all state that uses it, remove `prevent_destroy`, empty every object version, then `terraform destroy` in `bootstrap/`.
 
-## 13. Lessons learned (so far)
+## 13. Results: before and after
+
+| Area | Before Lab 1 | After Lab 1 (lab measurements) |
+| --- | --- | --- |
+| Human access | A new account; console access only | Google sign-in with 2-Step Verification and a passkey; CLI through short-lived `aws login` credentials; **0** IAM users or access keys |
+| Infrastructure | Nothing in code | Account baseline, dev and prod networks, state bucket and CI identity all in Terraform; all **5** roots plan as **no changes** at the end of the lab ([p8-13](evidence/p8-13-end-of-lab-inventory.txt)) |
+| Rebuild | Not possible | Dev destroyed (**13**) and rebuilt (**13**) from code alone; re-plan and drift check clean |
+| Delivery | Manual | Every change through a pull request with **5** required checks; dev applies on merge, prod after approval; direct pushes to `main` rejected |
+| CI credentials | — | GitHub OIDC: **no stored AWS keys**; two roles, each least privilege and tested (plan role **14/14** allows, **16/16** denies; regression test on every PR) |
+| Security gates | — | Open-SSH change, fake secret and formatting error each **blocked from merging**; a change needing a missing permission was **denied** before anything was created |
+| Drift | Unknown | Daily check; a console change was detected, repaired through the pipeline and the issue closed automatically |
+| Audit | No trail | CloudTrail with log file validation: **68/68** digest and **346/346** log files valid |
+| Network exposure | AWS default VPC with public subnets and an open default security group | Default VPC removed; only managed VPCs, private subnets with no internet route, default security groups with **0** rules |
+| Cost | — | Guardrails in code; nothing billable by the hour; within the Free plan credit |
+
+## 14. Lessons learned
 
 - Check what already exists before installing.
 - Securing the identity provider secures every system that trusts it, and concentrates risk in it.
@@ -712,6 +730,13 @@ This lab was designed to cost almost nothing to run, and to show where cloud bil
 - Cost is a design decision: say what was avoided and why, not only what was spent.
 - Resources the provider creates for you are still your attack surface: find them, then manage or remove them.
 
-## 14. Next
+## 15. Next
 
-Phase 8: wrap-up. Done: 8A narrowed the plan role; 8B validated the CloudTrail logs, checked the prod network and actual cost. 8C deleted the unused AWS default VPC. Still to do: cleanup check and final README, control matrix and evidence review.
+**Lab 1 is complete.** Next is **Lab 2: a highly available, self-healing web tier**, deployed into these networks through the same pipeline.
+
+**Future improvements for this foundation (each recorded, none started):**
+- Replace the CLI's full-access role with narrower human roles through IAM Identity Center (Lab 5; needs a decision about this account type).
+- Encrypt state and audit logs with KMS keys; send CloudTrail to CloudWatch Logs with alerts (Labs 4 and 5).
+- VPC flow logs (Lab 4).
+- Real-time drift and pipeline alerts instead of GitHub issues only (Lab 4).
+- Pin CIS item numbers to a named benchmark version (Lab 5).
