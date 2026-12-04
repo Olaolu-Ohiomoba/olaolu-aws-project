@@ -356,7 +356,7 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 | 6E-A/B | Checkov baseline and triage: 15 findings (10 rules). Fixed 2 (abort incomplete uploads on the trail bucket, applied from the laptop; Availability Zones pinned by name); 13 skipped inline with a reason and review lab | Checkov **0 failed**; dev, prod and bootstrap plans no changes; account apply **0/1/0** | [p6-26](evidence/p6-26-checkov-baseline-and-triage.txt), [p6-27](evidence/p6-27-account-apply-f1.txt) |
 | 6E-C | Added `checkov` and `gitleaks` jobs (PR #5); made them required (5 checks in total); merged | Runs didn't start at first (GitHub incident); after close and reopen, **6 of 6 green**; apply run after merge: dev and prod no changes | [p6-27b](evidence/p6-27b-githubstatus-incident.png), [p6-28](evidence/p6-28-pr5-security-checks-green.png), [p6-29](evidence/p6-29-ruleset-required-checks-5.png), [p6-29b](evidence/p6-29b-required-checks-api.txt), [p6-31](evidence/p6-31-apply-run-6e-dev-prod.png), [p6-31a](evidence/p6-31a-dev-plan-no-changes.png), [p6-31b](evidence/p6-31b-apply-run-6e-api.txt) |
 | 6E-D | Deliberately insecure PR #6: a security group allowing SSH (tcp/22) from `0.0.0.0/0` in dev | `checkov` **failed** (CKV_AWS_24, CKV2_AWS_5), **merge blocked**, while `plan (dev)` passed with 1 to add; PR closed unmerged; nothing reached AWS | [p6-32](evidence/p6-32-insecure-pr-merge-blocked.png), [p6-33](evidence/p6-33-checkov-ckv-aws-24-log.png), [p6-33b](evidence/p6-33b-insecure-pr-blocked-api.txt), [p6-34](evidence/p6-34-insecure-pr-closed-unmerged.png) |
-| 6F | README, control matrix, cost log, evidence; merged through the pipeline | this section | this section |
+| 6F | README, control matrix, evidence; merged through the pipeline | this section | this section |
 
 ### Phase 7: drift detection and failure drills
 
@@ -386,6 +386,9 @@ Windows 10/11 with WSL 2, an AWS account, a Google account with 2-Step Verificat
 | 8A-D1 | Manual drift run (`environment:drift` path) | dev and prod **green** in 28 s, no issue; CloudTrail: the same 8 actions, **0 denials** | [p8-05](evidence/p8-05-drift-run-narrowed-role.png), [p8-05b](evidence/p8-05b-drift-run-narrowed-role-api.txt) |
 | 8A-D2 | Pull request #16 (`pull_request` path) | **6/6 checks green**; both plan comments no changes | [p8-06](evidence/p8-06-pr-plans-narrowed-role.png) |
 | 8A-D3 | Permission regression test added to `oidc-trust-test.yml`; checked locally with a fake `aws` (pass and mismatch paths), then live | Real plan-role session: **9/9** as expected (2 allowed, 7 denied incl. us-east-1, IAM, CloudTrail, account and ci-identity state). PR #16 merged; no apply run (paths filter) | [p8-07](evidence/p8-07-trust-test-permission-table.png), [p8-07b](evidence/p8-07b-trust-test-permission-api.txt) |
+| 8B-1 | `aws cloudtrail validate-logs` over the trail's whole life (from 2026-12-01) | **68/68 digest files valid, 346/346 log files valid**: no log was altered, deleted or added afterwards | [p8-08](evidence/p8-08-cloudtrail-validate-logs.txt) |
+| 8B-2 | Prod network checked in AWS, the same checks as dev in 4C | 10.20.0.0/16; 4 subnets, no automatic public IPs; private route table local only; default security group **0/0** rules; **0** NAT gateways, Elastic IPs, network interfaces, instances | [p8-09](evidence/p8-09-prod-network-verified.txt) |
+| 8B-3 | Cost reframed as **Cost by design** (section 11); avoided-cost prices checked with the AWS Price List API; actual spend checked in Cost Explorer | Within the Free plan credit | section 11 |
 
 ## 7. Testing and validation
 
@@ -552,7 +555,7 @@ The `412 PreconditionFailed` shows how native S3 locking works: Terraform writes
 - State can contain sensitive values, so it lives only in the private, encrypted, TLS-only bucket. `*.tfstate`, `.terraform/` and saved plans are excluded by `.gitignore`.
 - A stuck lock is cleared with `terraform force-unlock <ID>` only after confirming no run is in progress.
 - Account IDs and personal email addresses are redacted from all evidence.
-- Account activity is recorded by CloudTrail; the log bucket accepts writes only from this trail (`aws:SourceArn`), over TLS, and keeps logs for 365 days. Signed digest files make deleted or altered logs detectable.
+- Account activity is recorded by CloudTrail; the log bucket accepts writes only from this trail (`aws:SourceArn`), over TLS, and keeps logs for 365 days. Signed digest files make deleted or altered logs detectable; `validate-logs` in 8B found every digest and log file valid.
 - **Accepted risk:** the trail covers us-east-2 only. This account can't use other Regions, so no activity is unrecorded today; a standard account would use a multi-Region trail.
 - **Known gap:** no VPC flow logs yet (Lab 4).
 - The budget alert email is supplied from a git-ignored `terraform.tfvars`; only a placeholder example is committed.
@@ -593,10 +596,10 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 | Cost guardrail | Not a NIST control (governance practice) | $10/month budget with verified email alerts; now managed in Terraform | p1-02, p4-10 |
 | Audit events and record generation | AU-2, AU-12 | CloudTrail records management events, including global services | p4-10 |
 | Protection and retention of audit information | AU-9, AU-11 | Trail bucket: private, TLS-only, versioned, writable only by this trail; 365-day retention | p4-08, p4-10 |
-| Integrity of audit logs | SI-7 | CloudTrail log file validation (signed digest files) | p4-10 |
+| Integrity of audit logs | SI-7 | CloudTrail log file validation (signed digest files); `validate-logs`: 68/68 digests, 346/346 logs valid | p4-10, p8-08 |
 | Protection of information at rest (compute) | SC-28 | EBS encryption by default for every new volume | p4-10 |
 | Access enforcement (account-wide) | AC-3 | S3 Block Public Access at the account level (all four settings) | p4-10 |
-| Boundary protection | SC-7 | Private subnets with no internet route; default security group with no rules; no automatic public IPs | p4-03 |
+| Boundary protection | SC-7 | Private subnets with no internet route; default security group with no rules; no automatic public IPs (dev and prod checked) | p4-03, p8-09 |
 | Baseline configuration (environments) | CM-2 | Dev and prod built from one module; the only differences are 4 reviewed inputs | p4-04 |
 | System component inventory | CM-8 | Every resource carries Project, Environment, Owner, ManagedBy and Lab tags | p4-10 |
 | Configuration monitoring (drift check) | CM-3, CM-6 | All three environments plan as no changes against AWS | p4-11 |
@@ -628,18 +631,29 @@ This lab **implements controls aligned to** the frameworks below; it is not a co
 
 **CIS AWS Foundations Benchmark alignment (Phase 4):** CloudTrail enabled (single-Region; deviation documented above), CloudTrail log file validation enabled, S3 Block Public Access at the account level, EBS default encryption enabled, and the default security group restricts all traffic. Not yet covered: VPC flow logs, CloudTrail encryption with KMS, CloudTrail integration with CloudWatch Logs.
 
-## 11. Cost
+## 11. Cost by design
 
-| Phase | Billable resources | Cost |
+This lab was designed to cost almost nothing to run, and to show where cloud bills usually come from.
+
+**Guardrails in place**
+
+- A monthly budget with email alerts, managed in Terraform (imported from the console in Phase 4E) and filtered so the promotional credit can't hide real spend.
+- Every resource tagged with `Project`, `Environment`, `Owner`, `ManagedBy` and `Lab`, so spend can be traced to a lab and an environment (Lab 6 builds on this).
+- The pipeline can't create compute, NAT gateways or Elastic IPs: the apply role has no permission to (Phase 7D-2 proved a missing permission stops the apply before anything is created).
+
+**Costs deliberately avoided** (us-east-2 on-demand prices from the AWS Price List API, December 2026; 730 hours a month)
+
+| Common choice | What it would cost | What this lab does instead |
 | --- | --- | --- |
-| 1–2 | None | $0.00 |
-| 3 | One S3 bucket holding a ~13 KB state file plus versions | Estimated well under $0.01/month (storage and a few hundred requests); covered by the Free plan credit |
-| 4 | Two VPCs (subnets, route tables, internet gateways: no charge); one CloudTrail trail (first copy of management events: no charge); trail log bucket; account settings (no charge) | Estimated under $0.10/month, mostly log storage; no NAT gateway and no public IPv4 addresses, which are the usual hidden VPC costs |
-| 5 | IAM OIDC provider and roles (no charge); GitHub Actions minutes on a private repository (within the free monthly allowance) | $0.00 |
-| 6 | No new AWS resources (only tags added to existing VPC resources); GitHub Actions on a public repository (standard runners free); a few extra state and lock requests to S3 | Estimated $0.00 (S3 requests well under $0.01) |
-| 7 | No new billable resources: the drill's DHCP options set was never created; the dev network was destroyed and rebuilt (VPC resources have no charge); a daily drift run (free on a public repository); a few more CloudTrail events and S3 requests | Estimated $0.00 |
+| A NAT gateway per Availability Zone so private subnets can reach the internet | $0.045/hour each (about $32.85/month), so about **$65.70/month** for two, plus $0.045 per GB processed | Private subnets have no internet route; nothing in them needs one yet |
+| Public IPv4 addresses on resources | $0.005/hour each (about $3.65/month), even when idle | No automatic public IPs (`map_public_ip_on_launch = false`); no Elastic IPs |
+| CloudTrail data events, or a second trail | Charged per event / per extra copy | One trail with management events only (the first copy is free) |
+| KMS customer-managed keys for state and logs | About $1/month per key plus requests | SSE-S3 (AES-256) for now; KMS planned with Lab 5 |
+| Paid CI runners | Billed per minute on private repositories | Public repository with standard GitHub-hosted runners |
 
-See the [cost log](../../docs/cost-log.md).
+**Actual spend:** within the AWS Free plan credit (checked in Cost Explorer, December 2026). Lab measurement.
+
+**Hidden-cost check:** the prod VPC holds 0 NAT gateways and 0 network interfaces, and the account has 0 Elastic IPs ([p8-09](evidence/p8-09-prod-network-verified.txt)).
 
 ## 12. Cleanup
 
@@ -688,7 +702,9 @@ See the [cost log](../../docs/cost-log.md).
 - Build a least-privilege policy from what the identity actually called (CloudTrail), not from what it might need.
 - Test what a role must **not** do, and keep testing it: a permission that quietly widens again breaks nothing, so only a deny test notices.
 - A "deny" test must check *why* the call failed: "not found" or a typo is not a denial.
+- A control that was switched on is not the same as a control that was exercised: log validation was enabled in Phase 4 but only proven in 8B.
+- Cost is a design decision: say what was avoided and why, not only what was spent.
 
 ## 14. Next
 
-Phase 8: wrap-up. Done: 8A narrowed the plan role. Still to do: validate CloudTrail digest files; decide on the AWS default VPC and the OIDC trust-test workflow; check actual costs; final README, control matrix and evidence review.
+Phase 8: wrap-up. Done: 8A narrowed the plan role; 8B validated the CloudTrail logs, checked the prod network and actual cost. Still to do: decide on the AWS default VPC; final README, control matrix and evidence review.
