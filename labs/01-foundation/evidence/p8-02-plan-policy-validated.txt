@@ -1,0 +1,97 @@
+Lab 1 Phase 8A-B: scoped plan-role policy, checked before apply (2026-12-04). Account ID redacted.
+
+New inline policy olaolu-gha-plan-inline (from the saved ci-identity plan; replaces ReadOnlyAccess):
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Action": [
+        "ec2:DescribeVpcs",
+        "ec2:DescribeVpcAttribute",
+        "ec2:DescribeSubnets",
+        "ec2:DescribeSecurityGroups",
+        "ec2:DescribeRouteTables",
+        "ec2:DescribeNetworkAcls",
+        "ec2:DescribeInternetGateways",
+        "ec2:DescribeAvailabilityZones"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "us-east-2"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "*",
+      "Sid": "ReadNetwork"
+    },
+    {
+      "Action": "s3:ListBucket",
+      "Effect": "Allow",
+      "Resource": "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78",
+      "Sid": "ListStateBucket"
+    },
+    {
+      "Action": "s3:GetObject",
+      "Effect": "Allow",
+      "Resource": [
+        "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/prod/terraform.tfstate",
+        "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/dev/terraform.tfstate"
+      ],
+      "Sid": "ReadPipelineState"
+    },
+    {
+      "Action": [
+        "s3:PutObject",
+        "s3:GetObject",
+        "s3:DeleteObject"
+      ],
+      "Effect": "Allow",
+      "Resource": [
+        "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/prod/terraform.tfstate.tflock",
+        "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/dev/terraform.tfstate.tflock"
+      ],
+      "Sid": "PipelineStateLocks"
+    }
+  ]
+}
+
+$ aws accessanalyzer validate-policy --policy-type IDENTITY_POLICY --policy-document file://plan-policy.json
+  findings: none (0 errors, 0 security warnings, 0 warnings, 0 suggestions)
+
+$ aws iam simulate-custom-policy --policy-input-list <policy> --action-names <action> --resource-arns <arn> \
+    --context-entries ContextKeyName=aws:RequestedRegion,ContextKeyValues=<region>,ContextKeyType=string
+  (bucket olaolu-aws-project-tfstate-afbd78; simulate-custom-policy tests this policy alone, before it is attached)
+Expected ALLOWED:
+  ec2:DescribeAvailabilityZones    * (us-east-2)                                    allowed
+  ec2:DescribeInternetGateways     * (us-east-2)                                    allowed
+  ec2:DescribeNetworkAcls          * (us-east-2)                                    allowed
+  ec2:DescribeRouteTables          * (us-east-2)                                    allowed
+  ec2:DescribeSecurityGroups       * (us-east-2)                                    allowed
+  ec2:DescribeSubnets              * (us-east-2)                                    allowed
+  ec2:DescribeVpcAttribute         * (us-east-2)                                    allowed
+  ec2:DescribeVpcs                 * (us-east-2)                                    allowed
+  s3:ListBucket                                                                     allowed
+  s3:GetObject                     /dev/terraform.tfstate                           allowed
+  s3:GetObject                     /prod/terraform.tfstate                          allowed
+  s3:PutObject                     /dev/terraform.tfstate.tflock                    allowed
+  s3:DeleteObject                  /prod/terraform.tfstate.tflock                   allowed
+  s3:GetObject                     /dev/terraform.tfstate.tflock                    allowed
+Expected DENIED:
+  ec2:DescribeVpcs                 * (us-east-1)                                    implicitDeny
+  ec2:DescribeSubnets              * (us-east-1)                                    implicitDeny
+  ec2:DescribeInstances            * (us-east-2)                                    implicitDeny
+  ec2:DescribeInstanceAttribute    * (us-east-2)                                    implicitDeny
+  ec2:CreateVpc                    * (us-east-2)                                    implicitDeny
+  iam:GetRole                      * (us-east-2)                                    implicitDeny
+  iam:ListRoles                    * (us-east-2)                                    implicitDeny
+  cloudtrail:DescribeTrails        * (us-east-2)                                    implicitDeny
+  kms:ListKeys                     * (us-east-2)                                    implicitDeny
+  s3:ListAllMyBuckets              * (us-east-2)                                    implicitDeny
+  s3:GetObject                     /account/terraform.tfstate                       implicitDeny
+  s3:GetObject                     /ci-identity/terraform.tfstate                   implicitDeny
+  s3:GetObject                     /bootstrap/terraform.tfstate                     implicitDeny
+  s3:PutObject                     /dev/terraform.tfstate                           implicitDeny
+  s3:PutObject                     /account/terraform.tfstate.tflock                implicitDeny
+  s3:PutObject                     /ci-identity/terraform.tfstate.tflock            implicitDeny
+
+Result: 14/14 expected allowed = allowed; 16/16 expected denied = implicitDeny.

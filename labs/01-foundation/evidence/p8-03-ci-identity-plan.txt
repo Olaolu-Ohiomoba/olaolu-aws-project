@@ -1,0 +1,91 @@
+Lab 1 Phase 8A-B: ci-identity saved plan (laptop, 2026-12-04, branch phase8-plan-role). Account ID redacted.
+
+$ terraform fmt -check && terraform validate && terraform plan -lock-timeout=60s -out=tfplan
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  ~ update in-place
+  - destroy
+
+Terraform will perform the following actions:
+
+  # module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-plan"] will be updated in-place
+  ~ resource "aws_iam_role_policy" "inline" {
+        id          = "olaolu-gha-plan:olaolu-gha-plan-inline"
+        name        = "olaolu-gha-plan-inline"
+      ~ policy      = jsonencode(
+          ~ {
+              ~ Statement = [
+                  ~ {
+                      ~ Action    = [
+                          - "s3:PutObject",
+                          - "s3:DeleteObject",
+                          + "ec2:DescribeVpcs",
+                          + "ec2:DescribeVpcAttribute",
+                          + "ec2:DescribeSubnets",
+                          + "ec2:DescribeSecurityGroups",
+                          + "ec2:DescribeRouteTables",
+                          + "ec2:DescribeNetworkAcls",
+                          + "ec2:DescribeInternetGateways",
+                          + "ec2:DescribeAvailabilityZones",
+                        ]
+                      + Condition = {
+                          + StringEquals = {
+                              + "aws:RequestedRegion" = "us-east-2"
+                            }
+                        }
+                      ~ Resource  = "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/*.tflock" -> "*"
+                      ~ Sid       = "TerraformStateLockOnly" -> "ReadNetwork"
+                        # (1 unchanged attribute hidden)
+                    },
+                  + {
+                      + Action   = "s3:ListBucket"
+                      + Effect   = "Allow"
+                      + Resource = "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78"
+                      + Sid      = "ListStateBucket"
+                    },
+                  + {
+                      + Action   = "s3:GetObject"
+                      + Effect   = "Allow"
+                      + Resource = [
+                          + "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/prod/terraform.tfstate",
+                          + "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/dev/terraform.tfstate",
+                        ]
+                      + Sid      = "ReadPipelineState"
+                    },
+                  + {
+                      + Action   = [
+                          + "s3:PutObject",
+                          + "s3:GetObject",
+                          + "s3:DeleteObject",
+                        ]
+                      + Effect   = "Allow"
+                      + Resource = [
+                          + "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/prod/terraform.tfstate.tflock",
+                          + "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/dev/terraform.tfstate.tflock",
+                        ]
+                      + Sid      = "PipelineStateLocks"
+                    },
+                ]
+                # (1 unchanged attribute hidden)
+            }
+        )
+        # (2 unchanged attributes hidden)
+    }
+
+  # module.github_oidc.aws_iam_role_policy_attachment.managed["olaolu-gha-plan|arn:aws:iam::aws:policy/ReadOnlyAccess"] will be destroyed
+  # (because key ["olaolu-gha-plan|arn:aws:iam::aws:policy/ReadOnlyAccess"] is not in for_each map)
+  - resource "aws_iam_role_policy_attachment" "managed" {
+      - id         = "olaolu-gha-plan/arn:aws:iam::aws:policy/ReadOnlyAccess" -> null
+      - policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess" -> null
+      - role       = "olaolu-gha-plan" -> null
+    }
+
+Plan: 0 to add, 1 to change, 1 to destroy.
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to: tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "tfplan"
