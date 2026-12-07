@@ -1,0 +1,12 @@
+---
+# Inventory for the local container test (tests/container-test.sh).
+# Ansible talks to the container through Docker instead of SSH.
+all:
+  hosts:
+    lab2-ansible-test:
+      ansible_connection: community.docker.docker
+      ansible_python_interpreter: /usr/bin/python3
+      # A container has no systemd and can't change kernel settings:
+      # write those files, but don't apply them or start services.
+      baseline_apply_runtime: false
+      webapp_manage_service: false

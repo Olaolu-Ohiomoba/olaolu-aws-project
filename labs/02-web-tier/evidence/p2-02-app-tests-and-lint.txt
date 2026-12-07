@@ -1,0 +1,23 @@
+# p2-02: Lab 2 Phase 2 static checks and app tests, run by Claude Code on Olu's workstation, 2026-12-07
+
+$ python3 -I -m unittest discover -s tests -v
+test_clean_shutdown_on_sigterm (test_app.TestApp.test_clean_shutdown_on_sigterm) ... ok
+test_health_fault_switch (test_app.TestApp.test_health_fault_switch) ... ok
+test_health_ok (test_app.TestApp.test_health_ok) ... ok
+test_index_off_ec2 (test_app.TestApp.test_index_off_ec2) ... ok
+test_unknown_path_404 (test_app.TestApp.test_unknown_path_404) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 3.410s
+
+OK
+
+$ ansible-playbook --syntax-check -i localhost, playbook.yml
+playbook: playbook.yml
+
+$ ansible-lint   (profile: production)
+Passed: 0 failure(s), 0 warning(s) in 14 files processed of 14 encountered. Profile 'production' was required, and it passed.
+
+$ ansible --version | head -1 ; ansible-lint --version
+ansible [core 2.21.7]
+ansible-lint 26.11.1 using ansible-core:2.21.7 ansible-compat:26.11.1 ruamel-yaml:0.19.1

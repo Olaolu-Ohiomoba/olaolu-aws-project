@@ -49,6 +49,14 @@
     mode: "0640"
   notify: Restart webapp
 
+- name: Make sure the systemd unit folder exists
+  ansible.builtin.file:
+    path: /etc/systemd/system
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
 - name: Install the systemd unit
   ansible.builtin.template:
     src: webapp.service.j2
