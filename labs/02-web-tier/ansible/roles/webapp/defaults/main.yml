@@ -1,0 +1,10 @@
+---
+# Defaults for the webapp role. Override them from the playbook or from Packer.
+webapp_user: webapp
+webapp_port: 8080
+webapp_version: dev
+webapp_health_fault: false # true only for the Phase 5 rollback drill
+webapp_install_dir: /opt/webapp
+webapp_config_dir: /etc/webapp
+# Containers have no systemd: the local container test sets this to false.
+webapp_manage_service: true

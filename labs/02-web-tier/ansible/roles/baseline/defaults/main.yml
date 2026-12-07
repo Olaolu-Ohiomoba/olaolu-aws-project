@@ -1,0 +1,43 @@
+---
+# Baseline hardening for the Lab 2 image, drawn from CIS guidance for Amazon
+# Linux 2023. A selected set, not a full benchmark: CIS item numbers are pinned
+# to a named benchmark version in the Lab 2 README, not here.
+
+# Containers can't change kernel settings or run systemd: the local container
+# test sets this to false, so those steps are written but not applied.
+baseline_apply_runtime: true
+
+# Kernel network and memory settings, written to /etc/sysctl.d/.
+baseline_sysctl:
+  net.ipv4.ip_forward: 0 # a web server is not a router
+  net.ipv4.conf.all.send_redirects: 0
+  net.ipv4.conf.default.send_redirects: 0
+  net.ipv4.conf.all.accept_redirects: 0 # ignore ICMP route changes
+  net.ipv4.conf.default.accept_redirects: 0
+  net.ipv4.conf.all.secure_redirects: 0
+  net.ipv4.conf.default.secure_redirects: 0
+  net.ipv4.conf.all.accept_source_route: 0 # sender can't choose the route
+  net.ipv4.conf.default.accept_source_route: 0
+  net.ipv4.conf.all.log_martians: 1 # log impossible source addresses
+  net.ipv4.conf.default.log_martians: 1
+  net.ipv4.conf.all.rp_filter: 1 # drop spoofed source addresses
+  net.ipv4.conf.default.rp_filter: 1
+  net.ipv4.icmp_echo_ignore_broadcasts: 1
+  net.ipv4.icmp_ignore_bogus_error_responses: 1
+  net.ipv4.tcp_syncookies: 1 # survive SYN floods
+  net.ipv6.conf.all.accept_redirects: 0
+  net.ipv6.conf.default.accept_redirects: 0
+  net.ipv6.conf.all.accept_ra: 0
+  net.ipv6.conf.default.accept_ra: 0
+  kernel.randomize_va_space: 2 # full address space layout randomisation
+  fs.suid_dumpable: 0 # no core dumps from privileged programs
+
+# Kernel modules a web server never needs: rare filesystems and USB storage.
+baseline_disabled_modules:
+  - cramfs
+  - freevxfs
+  - hfs
+  - hfsplus
+  - jffs2
+  - udf
+  - usb-storage

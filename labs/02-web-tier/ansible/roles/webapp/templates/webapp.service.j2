@@ -1,0 +1,40 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Lab 2 web app (olaolu-aws-project)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ webapp_user }}
+Group={{ webapp_user }}
+EnvironmentFile={{ webapp_config_dir }}/webapp.env
+ExecStart=/usr/bin/python3 -I {{ webapp_install_dir }}/app.py
+Restart=on-failure
+RestartSec=2
+
+# Sandbox: what the app may NOT do, even if an attacker controls it.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

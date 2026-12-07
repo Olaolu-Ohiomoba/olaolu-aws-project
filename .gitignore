@@ -42,3 +42,10 @@ desktop.ini
 .idea/
 
 .claude/settings.local.json
+
+# Ansible: collections downloaded by ansible-lint / ansible-galaxy (declared in requirements.yml)
+.ansible/
+
+# Python bytecode caches
+__pycache__/
+*.pyc

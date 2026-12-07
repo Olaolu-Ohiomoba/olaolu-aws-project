@@ -1,0 +1,9 @@
+---
+# Configures a Lab 2 server. Packer runs this during the image build (Phase 3);
+# the local container test runs it against Amazon Linux 2023 (Phase 2).
+- name: Configure the Lab 2 web server
+  hosts: all
+  become: true
+  roles:
+    - baseline
+    - webapp
