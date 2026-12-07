@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+{% for module in baseline_disabled_modules %}
+install {{ module }} /bin/false
+blacklist {{ module }}
+{% endfor %}

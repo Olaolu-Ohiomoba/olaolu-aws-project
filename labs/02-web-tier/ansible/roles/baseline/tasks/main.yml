@@ -1,0 +1,77 @@
+---
+- name: Apply kernel network and memory settings
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/60-lab2-hardening.conf
+    reload: "{{ baseline_apply_runtime | bool }}"
+    sysctl_set: "{{ baseline_apply_runtime | bool }}"
+    state: present
+  loop: "{{ baseline_sysctl | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Stop unused kernel modules from loading
+  ansible.builtin.template:
+    src: lab2-hardening-modprobe.conf.j2
+    dest: /etc/modprobe.d/lab2-hardening.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Disable core dumps for all users
+  ansible.builtin.copy:
+    dest: /etc/security/limits.d/60-lab2-no-core.conf
+    content: |
+      # Managed by Ansible (Lab 2 baseline)
+      * hard core 0
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Set the login warning banners
+  ansible.builtin.copy:
+    dest: "{{ item }}"
+    content: |
+      Authorized use only. Activity on this system is monitored and logged.
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - /etc/issue
+    - /etc/issue.net
+    - /etc/motd
+
+- name: Restrict permissions on account files
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/passwd, mode: "0644" }
+    - { path: /etc/group, mode: "0644" }
+    - { path: /etc/shadow, mode: "0000" }
+    - { path: /etc/gshadow, mode: "0000" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Install the audit daemon
+  ansible.builtin.dnf:
+    name: audit
+    state: present
+
+- name: Enable the audit daemon at boot
+  ansible.builtin.systemd_service:
+    name: auditd
+    enabled: true
+  when: baseline_apply_runtime | bool
+
+# Admin access is through Session Manager, so new servers boot with SSH off.
+# Only "enabled: false": the running SSH server is left alone, because Packer
+# may still be connected through it while the image is built.
+- name: Disable the SSH server at boot
+  ansible.builtin.systemd_service:
+    name: sshd
+    enabled: false
+  when: baseline_apply_runtime | bool

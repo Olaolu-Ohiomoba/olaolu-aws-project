@@ -1,0 +1,67 @@
+---
+- name: Create the webapp system group
+  ansible.builtin.group:
+    name: "{{ webapp_user }}"
+    system: true
+
+- name: Create the webapp system user (no login shell, no home directory)
+  ansible.builtin.user:
+    name: "{{ webapp_user }}"
+    group: "{{ webapp_user }}"
+    system: true
+    shell: /sbin/nologin
+    create_home: false
+    home: /nonexistent
+
+# The app is owned by root and only readable by others: if the app is
+# compromised, the webapp user still cannot change the app's code.
+- name: Create the install directory
+  ansible.builtin.file:
+    path: "{{ webapp_install_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the app
+  ansible.builtin.copy:
+    src: app.py
+    dest: "{{ webapp_install_dir }}/app.py"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart webapp
+
+- name: Create the config directory
+  ansible.builtin.file:
+    path: "{{ webapp_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ webapp_user }}"
+    mode: "0750"
+
+- name: Write the app settings
+  ansible.builtin.template:
+    src: webapp.env.j2
+    dest: "{{ webapp_config_dir }}/webapp.env"
+    owner: root
+    group: "{{ webapp_user }}"
+    mode: "0640"
+  notify: Restart webapp
+
+- name: Install the systemd unit
+  ansible.builtin.template:
+    src: webapp.service.j2
+    dest: /etc/systemd/system/webapp.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart webapp
+
+- name: Enable and start the service
+  ansible.builtin.systemd_service:
+    name: webapp
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: webapp_manage_service | bool

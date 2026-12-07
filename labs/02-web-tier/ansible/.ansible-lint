@@ -1,0 +1,5 @@
+---
+# Strictest built-in rule set.
+profile: production
+exclude_paths:
+  - tests/
