@@ -1,0 +1,61 @@
+# p4-02 Plan role for Lab 2: after the laptop apply in ci-identity (2026-12-08)
+Applied the saved plan from p4-01 (0 to add, 1 to change, 0 to destroy: olaolu-gha-plan inline policy).
+
+## terraform plan -detailed-exitcode (re-plan after apply)
+No changes. Your infrastructure matches the configuration.
+exit code 0 = no changes
+
+## Live policy read back from IAM (aws iam get-role-policy olaolu-gha-plan / olaolu-gha-plan-inline)
+[
+    {
+        "Sid": "ReadNetwork",
+        "Action": [
+            "ec2:DescribeVpcs",
+            "ec2:DescribeVpcAttribute",
+            "ec2:DescribeSubnets",
+            "ec2:DescribeSecurityGroups",
+            "ec2:DescribeRouteTables",
+            "ec2:DescribeNetworkAcls",
+            "ec2:DescribeInternetGateways",
+            "ec2:DescribeAvailabilityZones"
+        ],
+        "Resource": "*"
+    },
+    {
+        "Sid": "ReadLab2Lookups",
+        "Action": [
+            "ec2:GetInstanceUefiData",
+            "ec2:DescribeImages"
+        ],
+        "Resource": "*"
+    },
+    {
+        "Sid": "ListStateBucket",
+        "Action": "s3:ListBucket",
+        "Resource": "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78"
+    },
+    {
+        "Sid": "ReadPipelineState",
+        "Action": "s3:GetObject",
+        "Resource": [
+            "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/prod/terraform.tfstate",
+            "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/lab2/dev/terraform.tfstate",
+            "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/dev/terraform.tfstate"
+        ]
+    },
+    {
+        "Sid": "PipelineStateLocks",
+        "Action": [
+            "s3:PutObject",
+            "s3:GetObject",
+            "s3:DeleteObject"
+        ],
+        "Resource": [
+            "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/prod/terraform.tfstate.tflock",
+            "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/lab2/dev/terraform.tfstate.tflock",
+            "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/dev/terraform.tfstate.tflock"
+        ]
+    }
+]
+
+Attached managed policies: 0

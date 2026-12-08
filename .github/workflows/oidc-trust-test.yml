@@ -57,9 +57,9 @@ jobs:
           }
           check allow "ec2 describe-vpcs (us-east-2)"        aws ec2 describe-vpcs --region us-east-2 --max-results 5
           check allow "s3 head-object dev state"            aws s3api head-object --bucket "$B" --key dev/terraform.tfstate
+          check allow "s3 head-object lab2 state"           aws s3api head-object --bucket "$B" --key lab2/dev/terraform.tfstate
           check deny  "ec2 describe-vpcs (us-east-1)"        aws ec2 describe-vpcs --region us-east-1 --max-results 5
-          # Lab 2 (Phase 4E): the golden-image lookup. Lab 2 state row added after its first apply
-          # (the object doesn't exist before, and "not found" would count as an error here).
+          # Lab 2 (Phase 4): the golden-image lookup.
           check allow "ec2 describe-images self (us-east-2)" aws ec2 describe-images --region us-east-2 --owners self --max-results 5
           check deny  "ec2 describe-images self (us-east-1)" aws ec2 describe-images --region us-east-1 --owners self --max-results 5
           check deny  "ec2 describe-instances"               aws ec2 describe-instances --region us-east-2 --max-results 5

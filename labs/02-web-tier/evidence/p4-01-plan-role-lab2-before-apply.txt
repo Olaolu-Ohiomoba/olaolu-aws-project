@@ -1,0 +1,59 @@
+# p4-01 Plan role for Lab 2: what the plan calls, the policy change, checks (2026-12-08, before apply)
+
+## CloudTrail: API calls made by Terraform during the local Lab 2 plans (laptop session)
+ec2:DescribeImages, DescribeRouteTables, DescribeSubnets, DescribeVpcAttribute, DescribeVpcs, GetInstanceUefiData (InvalidInstanceID.Malformed: provider passes the image ID), sts:GetCallerIdentity
+Missing for olaolu-gha-plan: ec2:DescribeImages, ec2:GetInstanceUefiData; s3 GetObject lab2/dev/terraform.tfstate; Get/Put/Delete its .tflock
+
+## terraform plan (labs/01-foundation/ci-identity)
+  # module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-plan"] will be updated in-place
+  ~ resource "aws_iam_role_policy" "inline" {
+      ~ policy      = jsonencode(
+          ~ {
+              ~ Statement = [
+                        Sid       = "ReadNetwork"
+                  + {
+                      + Action    = [
+                          + "ec2:GetInstanceUefiData",
+                          + "ec2:DescribeImages",
+                      + Condition = {
+                          + StringEquals = {
+                              + "aws:RequestedRegion" = "us-east-2"
+                      + Effect    = "Allow"
+                      + Resource  = "*"
+                      + Sid       = "ReadLab2Lookups"
+                        Resource = "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78"
+                        Sid      = "ListStateBucket"
+                  ~ {
+                      ~ Resource = [
+                            "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/prod/terraform.tfstate",
+                          + "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/lab2/dev/terraform.tfstate",
+                            "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/dev/terraform.tfstate",
+                  ~ {
+                      ~ Resource = [
+                            "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/prod/terraform.tfstate.tflock",
+                          + "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/lab2/dev/terraform.tfstate.tflock",
+                            "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/dev/terraform.tfstate.tflock",
+Plan: 0 to add, 1 to change, 0 to destroy.
+
+## aws accessanalyzer validate-policy (IDENTITY_POLICY)
+findings: 0
+
+## aws iam simulate-custom-policy (aws:RequestedRegion as shown)
+ec2:DescribeImages us-east-2 (expect allowed)    allowed
+ec2:GetInstanceUefiData us-east-2 (allowed)      allowed
+ec2:DescribeImages us-west-2 (denied)            implicitDeny
+s3:GetObject lab2 state (allowed)                allowed
+s3:PutObject lab2 state (denied)                 implicitDeny
+s3:PutObject lab2 lock (allowed)                 allowed
+s3:DeleteObject lab2 lock (allowed)              allowed
+s3:GetObject account state (denied)              implicitDeny
+s3:GetObject dev state (still allowed)           allowed
+ec2:RunInstances (denied)                        implicitDeny
+ec2:CreateLaunchTemplate (denied)                implicitDeny
+elasticloadbalancing:CreateLoadBalancer (denied) implicitDeny
+autoscaling:CreateAutoScalingGroup (denied)      implicitDeny
+iam:CreateRole (denied)                          implicitDeny
+iam:PassRole (denied)                            implicitDeny
+ec2:CreateVpcEndpoint (denied)                   implicitDeny
+ec2:AuthorizeSecurityGroupIngress (denied)       implicitDeny
+ec2:CreateImage (denied)                         implicitDeny

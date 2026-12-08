@@ -1,0 +1,34 @@
+# p4-11 Session Manager login and checks inside a web server (2026-12-08, ~22:25Z)
+# Command (Olu's terminal): aws ssm start-session --target i-01dfb2da2591afbbc --region us-east-2
+# No SSH, no key pair, no public IP, no inbound port: the session goes through the
+# ssm / ssmmessages / ec2messages interface endpoints.
+# Output pasted by Olu (two pastes combined; prompts shown as sh-5.2$).
+
+sh-5.2$ curl -s -o /dev/null -w '%{http_code}\n' http://169.254.169.254/latest/meta-data/instance-id
+401
+sh-5.2$ systemctl is-active webapp auditd
+active
+active
+sh-5.2$ whoami
+ssm-user
+sh-5.2$ sudo ss -tlnp
+State    Recv-Q   Send-Q     Local Address:Port      Peer Address:Port   Process
+LISTEN   0        5                0.0.0.0:8080           0.0.0.0:*       users:(("python3",pid=1994,fd=3))
+LISTEN   0        128              0.0.0.0:22             0.0.0.0:*       users:(("sshd",pid=1992,fd=7))
+LISTEN   0        128                 [::]:22                [::]:*       users:(("sshd",pid=1992,fd=8))
+sh-5.2$ exit
+
+# Results
+# - Session Manager login works: user ssm-user.
+# - IMDSv1 refused: request without a token -> 401. Instance metadata option
+#   HttpTokens = required (p4-09). The IMDSv2 token call itself did not run (the
+#   pasted line was split); IMDSv2 working is shown by the app, which reads the
+#   instance ID and AZ through IMDSv2 and displays them (p4-08, p4-10).
+# - webapp and auditd active.
+# - FINDING: sshd listens on port 22, although the image has sshd DISABLED at boot
+#   (baseline role; checked in the Packer build, p3-03). Something started it on
+#   first boot; cause not yet confirmed (to check on a running server: systemctl
+#   is-enabled sshd, journalctl -b -u sshd, what pulled it in). Not reachable: no
+#   security group rule allows 22 (0 rules in the VPC, p4-09), no public IP, no key
+#   pair, authorized_keys removed in the build. Defence-in-depth gap; likely fix:
+#   mask sshd at the end of the image build (CM-7 least functionality).
