@@ -3,6 +3,9 @@ locals {
   region       = "us-east-2"
   # State files the pipeline may touch: dev and prod networks only.
   pipeline_state_keys = ["dev/terraform.tfstate", "prod/terraform.tfstate"]
+  # The plan role also plans Lab 2 in PRs (read-only). Lab 2 is applied from the laptop
+  # only (ADR-001), so the apply role never gets this key.
+  plan_state_keys = concat(local.pipeline_state_keys, ["lab2/dev/terraform.tfstate"])
 }
 
 # Plan role: exactly what a dev/prod network plan and the drift check read (Phase 8A).
@@ -25,24 +28,38 @@ data "aws_iam_policy_document" "plan_permissions" {
     }
   }
 
+  # Lab 2 plan lookups (Phase 4E, from CloudTrail of the Lab 2 plans): the golden-image
+  # lookup calls DescribeImages, and the AWS provider's aws_ami data source also calls
+  # GetInstanceUefiData (with the image ID; AWS answers "malformed instance ID").
+  statement {
+    sid       = "ReadLab2Lookups"
+    actions   = ["ec2:DescribeImages", "ec2:GetInstanceUefiData"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [local.region]
+    }
+  }
+
   statement {
     sid       = "ListStateBucket"
     actions   = ["s3:ListBucket"]
     resources = ["arn:aws:s3:::${local.state_bucket}"]
   }
 
-  # Read-only on the two pipeline state files: not account/, bootstrap/ or ci-identity/.
+  # Read-only on the pipeline state files and Lab 2's: not account/, bootstrap/ or ci-identity/.
   statement {
     sid       = "ReadPipelineState"
     actions   = ["s3:GetObject"]
-    resources = [for k in local.pipeline_state_keys : "arn:aws:s3:::${local.state_bucket}/${k}"]
+    resources = [for k in local.plan_state_keys : "arn:aws:s3:::${local.state_bucket}/${k}"]
   }
 
-  # Take, read and release only the dev/prod state locks (was every *.tflock in the bucket).
+  # Take, read and release only those state locks (was every *.tflock in the bucket).
   statement {
     sid       = "PipelineStateLocks"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    resources = [for k in local.pipeline_state_keys : "arn:aws:s3:::${local.state_bucket}/${k}.tflock"]
+    resources = [for k in local.plan_state_keys : "arn:aws:s3:::${local.state_bucket}/${k}.tflock"]
   }
 }
 

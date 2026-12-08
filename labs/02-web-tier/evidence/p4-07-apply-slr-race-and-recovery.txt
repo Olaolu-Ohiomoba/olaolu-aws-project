@@ -1,0 +1,38 @@
+# p4-07 First Lab 2 apply: Auto Scaling service-linked role race, diagnosis, recovery (2026-12-08)
+
+## terraform apply tfplan (22:09:59-22:13:09 UTC): 20 of 21 created, then:
+aws_iam_role.web: Creation complete after 1s 
+aws_iam_role_policy.web_ssm_agent: Creation complete after 0s 
+aws_lb_target_group.web: Creation complete after 1s 
+aws_security_group.endpoints: Creation complete after 2s 
+aws_security_group.app: Creation complete after 2s 
+aws_security_group.alb: Creation complete after 2s 
+aws_vpc_security_group_egress_rule.app_to_endpoints: Creation complete after 0s 
+aws_vpc_security_group_ingress_rule.endpoints_from_app: Creation complete after 0s 
+aws_vpc_security_group_egress_rule.alb_to_app: Creation complete after 0s 
+aws_vpc_security_group_ingress_rule.app_from_alb: Creation complete after 0s 
+aws_vpc_security_group_ingress_rule.alb_http_in: Creation complete after 0s 
+aws_vpc_endpoint.s3: Creation complete after 6s 
+aws_vpc_security_group_egress_rule.app_to_s3: Creation complete after 0s 
+aws_iam_instance_profile.web: Creation complete after 6s 
+aws_launch_template.web: Creation complete after 7s 
+aws_vpc_endpoint.ssm["ssmmessages"]: Creation complete after 33s 
+aws_vpc_endpoint.ssm["ec2messages"]: Creation complete after 44s 
+aws_vpc_endpoint.ssm["ssm"]: Creation complete after 1m15s 
+aws_lb.web: Creation complete after 3m1s 
+aws_lb_listener.http: Creation complete after 0s 
+Error: waiting for Auto Scaling Group (olaolu-dev-web) capacity satisfied: scaling activity (b9e6895e-d4f9-2191-41fa-b8d3ffa8b888): Failed: Access denied when attempting to assume role arn:aws:iam::<ACCOUNT_ID>:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling. Validating load balancer configuration failed.
+
+## Diagnosis (read-only)
+Service-linked role:
+AWSServiceRoleForAutoScaling	2026-12-08T22:10:20+00:00
+Scaling activities (oldest last):
+2026-12-08T22:11:31.294000+00:00	Successful	None
+2026-12-08T22:11:30.959000+00:00	Successful	None
+2026-12-08T22:10:25.480000+00:00	Failed	Access denied when attempting to assume role arn:aws:iam::<ACCOUNT_ID>:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling. Validating load balancer configuration fa
+2026-12-08T22:10:25.389000+00:00	Failed	Access denied when attempting to assume role arn:aws:iam::<ACCOUNT_ID>:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling. Validating load balancer configuration fa
+
+## Recovery
+Targets healthy before untaint (verified), so: terraform untaint aws_autoscaling_group.web (state only)
+Re-plan (-detailed-exitcode 0):
+No changes. Your infrastructure matches the configuration.

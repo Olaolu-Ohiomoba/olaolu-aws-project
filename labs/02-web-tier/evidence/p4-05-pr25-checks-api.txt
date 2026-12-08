@@ -1,0 +1,18 @@
+# p4-05 PR #25 checks and plan comments (GitHub public API, read-only, 2026-12-08)
+
+## PR
+# 25 Lab 2 Phase 4: web tier | open | head 1eaafdf | mergeable True clean
+
+## Check runs on 1eaafdf
+plan (dev) | success
+plan (lab2-dev) | success
+plan (prod) | success
+checkov | success
+gitleaks | success
+trust-test | success
+fmt-validate | success
+
+## Plan comments (title => result; 12-digit numbers found; <account-id> redactions)
+Terraform plan: `prod` (no changes) => No changes. Your infrastructure matches the configuration. | 12-digit: 0 | <account-id>: 0
+Terraform plan: `lab2-dev` (changes to apply) => Plan: 21 to add, 0 to change, 0 to destroy. | 12-digit: 0 | <account-id>: 2
+Terraform plan: `dev` (no changes) => No changes. Your infrastructure matches the configuration. | 12-digit: 0 | <account-id>: 0

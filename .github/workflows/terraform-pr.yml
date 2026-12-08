@@ -4,10 +4,13 @@ name: Terraform PR
 #   fmt-validate  -> formatting + syntax checks, no AWS credentials
 #   plan (dev)    -> terraform plan with the read-only OIDC role, plan posted as a PR comment
 #   plan (prod)   -> same for prod
+#   plan (lab2-dev) -> same for the Lab 2 web tier (plan only: Lab 2 is applied from the
+#                      laptop per session, ADR-001, so this plan normally shows the full
+#                      web tier "to add" between sessions; that is expected)
 #   checkov       -> security scan of all Terraform + workflow files, no AWS credentials
 #   gitleaks      -> secret scan of the full git history, no AWS credentials
-# Only envs/dev and envs/prod are planned here. bootstrap, envs/account and
-# ci-identity are laptop-only (separation of duties).
+# Planned here: envs/dev, envs/prod and labs/02-web-tier/terraform. bootstrap,
+# envs/account and ci-identity are laptop-only (separation of duties).
 on:
   pull_request:
     branches: [main]
@@ -49,11 +52,11 @@ jobs:
       - name: terraform fmt (whole repo)
         run: terraform fmt -check -recursive -diff
 
-      - name: terraform validate (dev and prod, no backend, no AWS)
+      - name: terraform validate (dev, prod, Lab 2; no backend, no AWS)
         run: |
-          for env in dev prod; do
-            echo "::group::validate $env"
-            (cd "labs/01-foundation/envs/$env" && terraform init -backend=false -lockfile=readonly && terraform validate)
+          for dir in labs/01-foundation/envs/dev labs/01-foundation/envs/prod labs/02-web-tier/terraform; do
+            echo "::group::validate $dir"
+            (cd "$dir" && terraform init -backend=false -lockfile=readonly && terraform validate)
             echo "::endgroup::"
           done
 
@@ -115,10 +118,16 @@ jobs:
     strategy:
       fail-fast: false      # a failing dev plan must not cancel the prod plan
       matrix:
-        env: [dev, prod]
+        include:
+          - env: dev
+            dir: labs/01-foundation/envs/dev
+          - env: prod
+            dir: labs/01-foundation/envs/prod
+          - env: lab2-dev # Lab 2 web tier: plan only, never applied by CI (ADR-001)
+            dir: labs/02-web-tier/terraform
     defaults:
       run:
-        working-directory: labs/01-foundation/envs/${{ matrix.env }}
+        working-directory: ${{ matrix.dir }}
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -160,7 +169,7 @@ jobs:
         env:
           ENV_NAME: ${{ matrix.env }}
           EXITCODE: ${{ steps.plan.outputs.exitcode }}
-          PLAN_FILE: labs/01-foundation/envs/${{ matrix.env }}/plan-redacted.txt
+          PLAN_FILE: ${{ matrix.dir }}/plan-redacted.txt
         with:
           script: |
             const fs = require('fs');

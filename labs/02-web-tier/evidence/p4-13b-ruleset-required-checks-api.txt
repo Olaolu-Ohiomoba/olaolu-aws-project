@@ -1,0 +1,9 @@
+# p4-13b Ruleset protect-main after adding plan (lab2-dev) (GitHub public API, read-only, 2026-12-08T23:42Z)
+
+ruleset: protect-main | id 28561331 | enforcement: active | target: branch
+rule: deletion
+rule: non_fast_forward
+rule: pull_request
+rule: required_status_checks
+  required checks (7): fmt-validate, plan (dev), plan (prod), checkov, gitleaks, trust-test, plan (lab2-dev)
+note: bypass actors are not shown to unauthenticated API calls; set to none in p6-07 (Lab 1)

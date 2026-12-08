@@ -1,0 +1,48 @@
+# p4-12 Destroy and leftover check (2026-12-08)
+
+## terraform plan -destroy -out=destroy.tfplan
+Plan: 0 to add, 0 to change, 21 to destroy.
+
+## terraform apply destroy.tfplan (22:39:22-22:42:28 UTC)
+aws_iam_role_policy.web_ssm_agent: Destruction complete after 1s
+aws_lb_listener.http: Destruction complete after 1s
+aws_vpc_security_group_ingress_rule.app_from_alb: Destruction complete after 1s
+aws_vpc_security_group_ingress_rule.endpoints_from_app: Destruction complete after 1s
+aws_vpc_security_group_ingress_rule.alb_http_in: Destruction complete after 1s
+aws_vpc_security_group_egress_rule.app_to_endpoints: Destruction complete after 1s
+aws_vpc_security_group_egress_rule.app_to_s3: Destruction complete after 1s
+aws_vpc_security_group_egress_rule.alb_to_app: Destruction complete after 1s
+aws_vpc_endpoint.s3: Destruction complete after 10s
+aws_lb.web: Destruction complete after 16s
+aws_security_group.alb: Destruction complete after 1s
+aws_autoscaling_group.web: Destruction complete after 1m41s
+aws_launch_template.web: Destruction complete after 0s
+aws_lb_target_group.web: Destruction complete after 0s
+aws_iam_instance_profile.web: Destruction complete after 1s
+aws_security_group.app: Destruction complete after 1s
+aws_iam_role.web: Destruction complete after 0s
+aws_vpc_endpoint.ssm["ec2messages"]: Destruction complete after 2m5s
+aws_vpc_endpoint.ssm["ssmmessages"]: Destruction complete after 2m48s
+aws_vpc_endpoint.ssm["ssm"]: Destruction complete after 2m59s
+aws_security_group.endpoints: Destruction complete after 0s
+Apply complete! Resources: 0 added, 0 changed, 21 destroyed.
+
+## Leftover check (read-only, 22:46Z)
+terraform state list (count): 0  managed resources
+load balancers: 0
+target groups: 0
+auto scaling groups: 0
+launch templates: 0
+vpc endpoints: 0
+instances (not terminated): 0
+EBS volumes: 0
+Elastic IPs: 0
+network interfaces in dev VPC: 0
+olaolu-dev-web* security groups: 0
+IAM role olaolu-dev-web-instance: not found
+instance profile: not found
+
+## Kept on purpose
+ami-00f162b0a8db24ba1	olaolu-web-20261208-094830	available
+snap-0404fb421c5f9576b	8	completed
+AWSServiceRoleForAutoScaling (AWS-managed, free): AWSServiceRoleForAutoScaling

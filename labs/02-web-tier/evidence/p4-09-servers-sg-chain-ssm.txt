@@ -1,0 +1,22 @@
+# p4-09 Servers, security-group chain, Session Manager registration (2026-12-08, 22:17Z)
+
+## Instances: id, AZ, private IP, public IP, IMDS tokens, key pair, profile
+i-01dfb2da2591afbbc	us-east-2a	10.10.10.101	none	required	no-key	arn:aws:iam::<ACCOUNT_ID>:instance-profile/olaolu-dev-web-instance
+i-07aa39d8c325e2090	us-east-2b	10.10.11.97	none	required	no-key	arn:aws:iam::<ACCOUNT_ID>:instance-profile/olaolu-dev-web-instance
+
+## Security-group rules (direction, protocol, from, to, source/destination)
+-- olaolu-dev-web-alb (sg-02c891743dd6302dd)
+out	tcp	8080	8080	sg-066839f3829fcf5f0
+in 	tcp	80	80	0.0.0.0/0
+-- olaolu-dev-web-app (sg-066839f3829fcf5f0)
+in 	tcp	8080	8080	sg-02c891743dd6302dd
+out	tcp	443	443	pl-7ba54012
+out	tcp	443	443	sg-09305e4a3fec601fe
+-- olaolu-dev-web-endpoints (sg-09305e4a3fec601fe)
+in 	tcp	443	443	sg-066839f3829fcf5f0
+
+## Rules covering port 22 in the dev VPC: 0
+
+## Session Manager (SSM) managed instances
+i-07aa39d8c325e2090	Online	3.3.5828.0	Amazon Linux
+i-01dfb2da2591afbbc	Online	3.3.5828.0	Amazon Linux

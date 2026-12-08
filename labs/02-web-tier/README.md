@@ -1,6 +1,6 @@
 # Lab 2: Highly Available, Self-Healing Web Tier
 
-> **Status: in progress (started 2026-12-07).** Phases 1 (design), 2 (app and Ansible, tested locally) and 3 (golden image with Packer) complete; Phase 4 (web tier with Terraform) next. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
+> **Status: in progress (started 2026-12-07).** Phases 1 (design), 2 (app and Ansible, tested locally) and 3 (golden image with Packer) complete; Phase 4 (web tier with Terraform) built and tested in a first session on 2026-12-08, docs in review. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
@@ -73,7 +73,7 @@ flowchart TB
 | 1 | Design and prerequisites: decisions, prices, tools, README skeleton, ADRs | Complete (2026-12-07) |
 | 2 | App and Ansible playbook, tested locally | Complete (2026-12-07) |
 | 3 | Golden image with Packer | Complete (2026-12-08) |
-| 4 | Web tier with Terraform; CI plan; first billable session | Planned |
+| 4 | Web tier with Terraform; CI plan; first billable session | Built and tested (session 1, 2026-12-08); docs in review |
 | 5 | Load tests and failure drills | Planned |
 | 6 | CloudWatch agent (optional) | Planned |
 | 7 | Wrap-up: README, cleanup, controls, cost | Planned |
@@ -160,6 +160,64 @@ packer/
 
 **Resulting image:** `olaolu-web-20261208-094830`: arm64, IMDS support v2.0, private, encrypted 8 GB snapshot; tags include `SourceAMI` (the base image) and `AppVersion`, so any server can be traced to what it was built from. `dnf upgrade` found nothing to do: the base image was four days old.
 
+### Phase 4: web tier with Terraform
+
+**Goal:** turn the image into a running web tier: a load balancer across two Availability Zones in front of an Auto Scaling group of private servers, with no SSH and no NAT gateway. CI plans it on every pull request; it is applied and destroyed from the laptop per session (ADR-001). First billable Lab 2 session.
+
+```
+terraform/
+├── backend.tf, versions.tf, providers.tf   # state lab2/dev/terraform.tfstate; default tags Lab=02-web-tier
+├── variables.tf                            # Region, network name, endpoint AZ, app port, instance type, group size
+├── data.tf          # lookups by tag/name: dev VPC, public/private subnets, private route table, newest olaolu-web-* image
+├── security.tf      # 3 security groups, 6 rules, chained by security-group reference
+├── iam.tf           # instance role: custom policy for the SSM Agent only
+├── endpoints.tf     # S3 gateway endpoint + ssm, ssmmessages, ec2messages interface endpoints (one AZ)
+├── compute.tf       # launch template (IMDSv2, no public IP, no key, encrypted gp3) + Auto Scaling group
+├── alb.tf           # load balancer, target group (/health), HTTP listener
+└── outputs.tf       # IDs, image, web_url
+```
+
+**How traffic flows:** internet → load balancer (port 80, public subnets in 2a and 2b) → servers (port 8080, private subnets, **only from the load balancer's security group**) → interface endpoints (port 443, **only from the servers' security group**) for Session Manager; S3 through the free gateway endpoint (prefix list). Nothing else is allowed in or out.
+
+| Part | What was done | Result |
+| --- | --- | --- |
+| 4-A | Read-only checks: dev VPC and subnets by tag, private route table (local routes only), vCPU quota, prices | Matches the design. Two decisions: **4A-1** a custom instance policy (the SSM Agent's actions only) instead of the AWS managed `AmazonSSMManagedInstanceCore`; **4A-2** health check every 15 s, unhealthy after 2 failures (about 30 s to detect, at no extra cost) |
+| 4-B, 4-C | Wrote the Terraform root (21 resources); every ID found by lookup, nothing hard-coded | `terraform plan`: 21 to add |
+| 4-D | Checkov on the whole repo | 0 failed; 8 checks skipped inline, each with its reason and the production alternative (below) |
+| 4-E | CI plans Lab 2: found the plan role's missing read actions from CloudTrail; added them to `olaolu-gha-plan` (laptop apply in `ci-identity`); PR workflow validates and plans `lab2-dev`; permission test gained 2 rows | validate-policy 0 findings; simulator 18/18 as expected ([p4-01](evidence/p4-01-plan-role-lab2-before-apply.txt), [p4-02](evidence/p4-02-plan-role-lab2-after-apply.txt)); PR #25: 7/7 checks green, `plan (lab2-dev)` 21 to add, account ID redacted ([p4-03](evidence/p4-03-pr-checks.png), [p4-04](evidence/p4-04-lab2-plan-comment.png), [p4-05](evidence/p4-05-pr25-checks-api.txt)); permission test 11/11 ([p4-06](evidence/p4-06-permission-test-table.png)), 12/12 after the Lab 2 state row was added in 4-G; `plan (lab2-dev)` made a **required check** in the `protect-main` ruleset (now 7 required checks) ([p4-13](evidence/p4-13-ruleset-7-required-checks.png), [p4-13b](evidence/p4-13b-ruleset-required-checks-api.txt)) |
+| 4-F | First session: apply from the laptop, verify, destroy | Up for about 32 minutes; one apply error diagnosed and recovered (section 8); all checks below passed; 21 destroyed, 0 left ([p4-07](evidence/p4-07-apply-slr-race-and-recovery.txt) to [p4-12](evidence/p4-12-destroy-and-leftover-check.txt)) |
+
+**Session 1 checks (2026-12-08, lab measurements):**
+
+| Check | Result |
+| --- | --- |
+| Both targets healthy behind the load balancer | Yes: both healthy when first checked, about 3 minutes after launch (time to healthy not measured; Phase 5) |
+| Traffic spread across both AZs | 8 requests: served by one server in us-east-2a and one in us-east-2b ([p4-08](evidence/p4-08-alb-targets-both-azs.txt), [p4-10](evidence/p4-10-web-page-browser.png)) |
+| `/health` | 200 |
+| Port 22 from the internet | Not reachable |
+| Servers | No public IP, no key pair, IMDSv2 required, instance profile `olaolu-dev-web-instance` |
+| Security groups | Load balancer: in 80 from anywhere, out 8080 to the servers only. Servers: in 8080 from the load balancer only; out 443 to the endpoints and S3 only. Endpoints: in 443 from the servers only. **0 rules allow port 22** in the VPC ([p4-09](evidence/p4-09-servers-sg-chain-ssm.txt)) |
+| Session Manager | Both servers registered (agent 3.3.5828.0); login as `ssm-user` with no SSH, key or open port ([p4-11](evidence/p4-11-ssm-session-inside-server.txt)) |
+| Inside a server | IMDSv1 refused (401); `webapp` and `auditd` active; **sshd listening on port 22** (finding, below) |
+| Destroy | 21 destroyed in about 3 minutes; state, load balancers, groups, endpoints, instances, volumes, IPs, interfaces, security groups and the IAM role all 0 afterwards ([p4-12](evidence/p4-12-destroy-and-leftover-check.txt)) |
+
+**Checkov skips (8), each recorded next to the resource:**
+
+| Check | Why skipped in this lab | Production |
+| --- | --- | --- |
+| CKV_AWS_2, CKV_AWS_103, CKV2_AWS_20 | No domain, so no TLS certificate: HTTP only (known limitation) | HTTPS listener with an ACM certificate, TLS 1.2+, HTTP redirected |
+| CKV_AWS_378 | Load balancer to server traffic stays inside the VPC on private subnets | TLS ends at the load balancer, or end-to-end TLS if required |
+| CKV_AWS_260 | A public website must accept port 80 from everyone; only the load balancer is exposed | Port 443 |
+| CKV_AWS_150 | Load balancer is destroyed after every session | Deletion protection on |
+| CKV_AWS_91 | Access logs for 1–2 hour sessions add little; request logging is Lab 4 | Access logs to S3 |
+| CKV2_AWS_28 | No real users; a web ACL has its own charge | AWS WAF managed rules |
+
+**Known gaps (accepted, documented):**
+
+- **Security-group drift blind spot.** Rules are separate resources (`aws_vpc_security_group_*_rule`), so a rule added by hand in the console is not detected by `terraform plan`. Accepted for the lab; Lab 1's default-SG fix (`ingress = []`) does not apply to this style. A periodic check or AWS Config rule would close it.
+- **sshd listens on port 22 on running servers.** The image has sshd *disabled at boot* (checked in the Phase 3 build), yet it was running after launch: something started it on first boot; the cause is not yet confirmed. It is not reachable (no rule allows port 22, no public IP, no key pair, no authorized keys), but it is a defence-in-depth gap. Next step: find the cause on a running server, then mask sshd at the end of the image build.
+- **Interface endpoints in one AZ** (ADR-003): if us-east-2a fails, Session Manager stops working; the website keeps serving from 2b.
+
 ## 7. Testing and validation
 
 | Test | Phase | Result |
@@ -170,6 +228,10 @@ packer/
 | Session Manager plugin signature and fingerprint | 3 | Good signature, fingerprint matches AWS's published value ([p3-01](evidence/p3-01-session-manager-plugin.txt)) |
 | `packer validate -evaluate-datasources` (real AWS lookups) | 3 | Valid ([p3-02](evidence/p3-02-packer-init-validate.txt)) |
 | Image build: playbook on a real AL2023 server, then service, audit, SSH, kernel and IMDS checks | 3 | All passed; no temporary resources left ([p3-03](evidence/p3-03-packer-build-log.txt), [p3-04](evidence/p3-04-build-cleanup-and-ami.txt)) |
+| Checkov (Terraform + workflows, whole repo) | 4 | 0 failed, 8 skipped with reasons (CI, PR #25) |
+| Plan role: validate-policy and policy simulator after adding Lab 2 reads | 4 | 0 findings; 18/18 as expected ([p4-01](evidence/p4-01-plan-role-lab2-before-apply.txt)) |
+| CI plan of Lab 2 with the plan role; permission test | 4 | 21 to add, no access errors; 11/11 rows ([p4-04](evidence/p4-04-lab2-plan-comment.png), [p4-06](evidence/p4-06-permission-test-table.png)) |
+| Session 1: health, both AZs, no SSH, IMDSv2, security-group chain, Session Manager | 4 | All passed; finding: sshd running (Phase 4 known gaps) ([p4-08](evidence/p4-08-alb-targets-both-azs.txt) to [p4-11](evidence/p4-11-ssm-session-inside-server.txt)) |
 
 *Planned:* k6 baseline against one instance, then the same test against the Auto Scaling group (p95 latency and error rate for both).
 
@@ -187,11 +249,14 @@ packer/
 | 3 | `gpg --verify`: the expected line `Good signature from "AWS Systems Manager Session Manager"` seemed missing | The key's real name is "AWS SSM Session Manager"; the expected text came from AWS's example | The pass rule is "Good signature" **plus** the fingerprint AWS publishes; a name is only a label anyone can copy |
 | 3 | `packer validate` passed, but `packer validate -evaluate-datasources` failed: `No valid credential sources found` | Plain `validate` skips the AWS lookups. Packer's AWS library can't read the session format that `aws login` stores; the AWS CLI can | Run Packer after `eval "$(aws configure export-credentials --format env)"`: the same short-lived credentials passed as environment variables in that shell only (nothing written to disk, no long-lived keys). Lesson: validate with the real lookups before trusting "valid" |
 | 3 | Design note said Packer's temporary security group "must be restricted either way" | Packer's default source is `0.0.0.0/0`, but that applies only when Packer adds an SSH rule | Read the plugin source: with the Session Manager tunnel no ingress rule is created at all. Claim corrected; no restriction setting needed |
+| 4 | CI plan would fail on Lab 2 lookups (found before the first CI run) | `olaolu-gha-plan` only had Lab 1's read actions and state keys | Ran the plan locally, listed the API calls Terraform made from CloudTrail, added exactly the missing ones: `ec2:DescribeImages`, `ec2:GetInstanceUefiData` (the provider calls it with the image ID) in us-east-2, the Lab 2 state object and its lock file. CI plan then ran with no access errors |
+| 4 | First apply: `waiting for Auto Scaling Group capacity satisfied: ... Access denied when attempting to assume role ... AWSServiceRoleForAutoScaling` | This was the account's first Auto Scaling group, so AWS created the Auto Scaling service-linked role during the apply (22:10:20 UTC); the first launch attempts (22:10:25) ran before the new role had propagated through IAM (eventual consistency). Auto Scaling retried by itself and launched both servers at 22:11:30; Terraform had already marked the group *tainted* | Checked the scaling activities and target health first: both targets healthy. Only then `terraform untaint aws_autoscaling_group.web` (state only, nothing changed in AWS); re-plan: No changes ([p4-07](evidence/p4-07-apply-slr-race-and-recovery.txt)). Lesson: untaint only after proving the real resource is healthy; otherwise let Terraform replace it. Happens once per account |
+| 4 | A long command pasted into a Session Manager shell ran only partly | The terminal split the pasted line | Type or paste one short command at a time; the IMDSv2 token check is covered by the app itself, which reads its instance ID through IMDSv2 |
 | 3 | Harmless warnings in the build log: Python 3.9 interpreter discovery, `sftp`/`scp` transfer fallback, a `cryptography` deprecation | Ansible defaults on AL2023 (system Python 3.9) and over the tunnel | No action; noted so they aren't mistaken for failures. Pinning `ansible_python_interpreter` is a possible later clean-up |
 
 ## 9. Security considerations
 
-*Planned:* no SSH and no public IPs on servers; IMDSv2 required; the app security group accepts traffic only from the load balancer's security group; encrypted volumes; a least-privilege instance role. **Known limitation:** the load balancer serves plain HTTP, because a TLS certificate needs a domain this lab does not buy.
+Proven in session 1 (Phase 4): servers in private subnets with no public IP, no key pair and no rule for port 22; admin access only through Session Manager (IAM-controlled, logged in CloudTrail); IMDSv2 required; security groups chained by reference (internet → load balancer → servers → endpoints); encrypted volumes; an instance role limited to the SSM Agent's actions; CI can plan Lab 2 but never apply it. **Known limitations:** the load balancer serves plain HTTP, because a TLS certificate needs a domain this lab does not buy; sshd still starts on running servers (unreachable; cause under investigation, Phase 4 known gaps).
 
 ## 10. Controls and compliance
 
@@ -201,16 +266,20 @@ Lab controls mapped to NIST SP 800-53 Rev. 5 and CIS (by title; item numbers pin
 | --- | --- | --- | --- |
 | 2.01 | One reviewed, versioned image for every server | CM-2 | 3 |
 | 2.02 | Hardened OS settings baked into the image | CM-6 | 2, 3 |
-| 2.03 | Only what the web server needs runs (no SSH server, unused modules blocked, sandboxed app) | CM-7 | 2, 3 |
+| 2.03 | Only what the web server needs runs (no SSH server, unused modules blocked, sandboxed app); gap: sshd still started on running servers | CM-7 | 2, 3, 4 |
 | 2.04 | Audit daemon installed, enabled, running | AU-12 | 2, 3 |
 | 2.05 | OS patched in the image; servers replaced, not patched | SI-2 | 3 |
-| 2.06 | IMDSv2 required | AC-3 | 3 |
-| 2.07 | Image snapshot encrypted | SC-28 | 3 |
+| 2.06 | IMDSv2 required | AC-3 | 3, 4 |
+| 2.07 | Image snapshot and server volumes encrypted | SC-28 | 3, 4 |
 | 2.08 | No inbound port for remote access, even during builds | AC-17 | 3 |
 | 2.09 | Tools verified by signature before install | SI-7 | 3 |
 | 2.10 | Configuration tested locally, then re-checked on a real server | SA-11 | 2, 3 |
+| 2.11 | Servers unreachable from the internet; load balancer is the only way in | SC-7 | 4 |
+| 2.12 | Each tier accepts only the tier in front of it (security groups chained by reference) | SC-7(5) | 4 |
+| 2.13 | Admin access to running servers only through Session Manager | AC-17 | 4 |
+| 2.14 | Instance role and CI plan role limited to what they use | AC-6 | 4 |
 
-*Still planned (Phase 4):* SC-7 (security groups: app accepts traffic only from the load balancer), and the same controls proven on running servers.
+*Still planned (Phase 5):* CP-10 (self-healing: a terminated or unhealthy server is replaced automatically), proven by failure drills.
 
 ## 11. Cost by design
 
@@ -234,6 +303,8 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-07:
 *Planned, every session:* `terraform destroy`, then confirm `terraform state list` is empty and the EC2 console shows no instances, volumes, load balancers or endpoints left. At the end of the lab: deregister the AMI and delete its snapshots.
 
 **Phase 3 build (2026-12-08):** Packer deleted its build server and every temporary resource; a read-only check found none left ([p3-04](evidence/p3-04-build-cleanup-and-ami.txt)). The AMI `olaolu-web-20261208-094830` and its snapshot are kept on purpose for Phase 4.
+
+**Phase 4 session 1 (2026-12-08):** `terraform plan -destroy -out` (21 to destroy), then apply; done in about 3 minutes (interface endpoints are the slowest). Check afterwards: state empty; 0 load balancers, target groups, Auto Scaling groups, launch templates, endpoints, instances, volumes, Elastic IPs, network interfaces in the dev VPC, `olaolu-dev-web*` security groups; IAM role and profile gone ([p4-12](evidence/p4-12-destroy-and-leftover-check.txt)). Kept: the AMI and snapshot (Phase 5) and the AWS-managed Auto Scaling service-linked role (free).
 
 ## 13. Results: before and after
 
