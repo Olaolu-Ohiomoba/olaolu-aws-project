@@ -25,7 +25,7 @@ Method notes: a large sample of the most relevant postings, not all listings; sk
 | # | Lab | Problem it solves | Status |
 | --- | --- | --- | --- |
 | 1 | [Terraform foundation and keyless CI/CD](labs/01-foundation/) | Hand-built, unreviewed infrastructure and long-lived cloud keys | **Complete** (2026-12-04): Terraform remote state, dev/prod networks and an account baseline in code; keyless GitHub Actions pipelines with security gates and prod approval; drift detection, failure drills and a rebuild from code; least-privilege CI roles |
-| 2 | [Highly available, self-healing web tier](labs/02-web-tier/) | A single server that fails under load | **In progress** (started 2026-12-07): design decisions and ADRs recorded; app and Ansible hardening tested locally on Amazon Linux 2023; image build next |
+| 2 | [Highly available, self-healing web tier](labs/02-web-tier/) | A single server that fails under load | **In progress** (started 2026-12-07): design decisions and ADRs recorded; app and Ansible hardening tested locally on Amazon Linux 2023; hardened golden image built with Packer (no inbound port, checks on a real server); web tier next |
 | 3 | Kubernetes platform: limits, autoscaling, GitOps | Runaway workloads and unsafe releases | Planned |
 | 4 | Observability and incident response | Outages found by customers first | Planned |
 | 5 | Identity, least privilege and auto-remediation | Excessive access and undetected misconfiguration | Planned |

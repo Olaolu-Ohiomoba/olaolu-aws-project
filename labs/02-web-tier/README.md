@@ -1,6 +1,6 @@
 # Lab 2: Highly Available, Self-Healing Web Tier
 
-> **Status: in progress (started 2026-12-07).** Phases 1 (design) and 2 (app and Ansible, tested locally) complete; Phase 3 (golden image with Packer) next. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
+> **Status: in progress (started 2026-12-07).** Phases 1 (design), 2 (app and Ansible, tested locally) and 3 (golden image with Packer) complete; Phase 4 (web tier with Terraform) next. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
@@ -64,7 +64,7 @@ flowchart TB
 ## 5. Prerequisites
 
 - Lab 1 complete: state bucket, dev network, CI roles and pipelines.
-- Workstation: Terraform 1.17.2, AWS CLI 2.42.6, **Packer 1.16.3** (HashiCorp apt repository), **Ansible core 2.21.7** (pipx). Planned: k6 (load testing) and the Session Manager plugin for the AWS CLI.
+- Workstation: Terraform 1.17.2, AWS CLI 2.42.6, **Packer 1.16.3** (HashiCorp apt repository), **Ansible core 2.21.7** (pipx). **Session Manager plugin 1.2.896.0** (AWS package, GPG signature verified; Phase 3). Planned: k6 (load testing).
 
 ## 6. Implementation
 
@@ -72,7 +72,7 @@ flowchart TB
 | --- | --- | --- |
 | 1 | Design and prerequisites: decisions, prices, tools, README skeleton, ADRs | Complete (2026-12-07) |
 | 2 | App and Ansible playbook, tested locally | Complete (2026-12-07) |
-| 3 | Golden image with Packer | Planned |
+| 3 | Golden image with Packer | Complete (2026-12-08) |
 | 4 | Web tier with Terraform; CI plan; first billable session | Planned |
 | 5 | Load tests and failure drills | Planned |
 | 6 | CloudWatch agent (optional) | Planned |
@@ -120,6 +120,46 @@ ansible/
 
 **What the container test does not prove:** that systemd starts the service, `auditd` runs and the kernel settings take effect, because containers have none of these. Those run for real on Packer's build server in Phase 3. Two settings from the original plan live elsewhere: **IMDSv2** is enforced by the launch template (Phase 4), not from inside the server; **OS security updates** are applied in the Packer build (Phase 3), just before the image is saved.
 
+### Phase 3: golden image with Packer
+
+**Goal:** build the image every Lab 2 server will launch from: Amazon Linux 2023 (Arm), OS updates, and the Phase 2 playbook, checked on a real server under systemd. Patching then means building a new image, never changing running servers (ADR-002). First Lab 2 phase that creates something in AWS.
+
+```
+packer/
+├── plugins.pkr.hcl      # amazon >= 1.8.4, ansible >= 1.1.6
+├── variables.pkr.hcl    # Region, t4g.small, subnet Name tag, source-image parameter
+└── web.pkr.hcl          # build server, tunnel, IMDSv2, tags, provisioners, checks
+```
+
+| Part | What was done | Result |
+| --- | --- | --- |
+| 3-A | Decided how Packer reaches the build server: **SSH tunnelled through Session Manager** instead of SSH from Olu's IP | No inbound port is ever opened, even during builds; access is controlled by IAM and logged in CloudTrail |
+| 3-B | Installed the Session Manager plugin; checked the package's GPG signature against the key and fingerprint AWS publishes before installing | Good signature, fingerprint match, version 1.2.896.0 ([p3-01](evidence/p3-01-session-manager-plugin.txt)) |
+| 3-C | Wrote the template (read-only AWS lookups first: latest AL2023 Arm image, dev public subnets); `packer init`, `fmt`, `validate -evaluate-datasources` | Valid, after a credentials fix (section 8) ([p3-02](evidence/p3-02-packer-init-validate.txt)) |
+| 3-D | First build | 8 min 30 s; all checks passed; AMI `olaolu-web-20261208-094830`; no temporary resources left ([p3-03](evidence/p3-03-packer-build-log.txt), [p3-04](evidence/p3-04-build-cleanup-and-ami.txt), [p3-05](evidence/p3-05-ami-console.png)) |
+
+**How the build works:**
+
+1. Packer looks up the newest Amazon Linux 2023 Arm image from AWS's public SSM parameter, and the subnet by its `Name` tag (IDs change when dev is rebuilt; names don't).
+2. It creates a temporary key pair, security group and IAM role, and launches a t4g.small in a dev public subnet with a **temporary** public IP (needed for `dnf` and for reaching Systems Manager; the VPC has no NAT gateway).
+3. It connects with SSH **inside a Session Manager tunnel**. With `ssh_interface = "session_manager"` and an instance profile, the plugin skips the SSH ingress rule, so the temporary security group has **no inbound rule at all** (confirmed in the plugin source, v1.8.4, `builder/ebs/builder.go`). The temporary role allows only the 11 SSM Agent actions the tunnel needs, not the broader `AmazonSSMManagedInstanceCore`.
+4. It runs `dnf -y upgrade`, the Phase 2 playbook, then the checks below. Any failed check fails the build.
+5. It removes Packer's login key, stops the server, saves the AMI (IMDSv2 required, encrypted by the account default, private), tags the AMI and its snapshot, and deletes every temporary resource.
+
+**Checks on the real server (what the container test could not prove):**
+
+| Check | Result |
+| --- | --- |
+| Playbook | `ok=20 changed=14 failed=0` |
+| `webapp` under systemd | enabled, active; `/health` returns `ok` |
+| `auditd` | enabled, active |
+| SSH server at boot | disabled |
+| Kernel settings | `ip_forward = 0`, `tcp_syncookies = 1`, `randomize_va_space = 2` |
+| Instance metadata | IMDSv2 token request works; IMDSv1 refused with 401 |
+| Leftovers after the build | 0 instances, security groups, key pairs, IAM roles, instance profiles, loose volumes, Elastic IPs |
+
+**Resulting image:** `olaolu-web-20261208-094830`: arm64, IMDS support v2.0, private, encrypted 8 GB snapshot; tags include `SourceAMI` (the base image) and `AppVersion`, so any server can be traced to what it was built from. `dnf upgrade` found nothing to do: the base image was four days old.
+
 ## 7. Testing and validation
 
 | Test | Phase | Result |
@@ -127,6 +167,9 @@ ansible/
 | App tests (`tests/test_app.py`): health 200, fault switch 500, page, 404, clean stop | 2 | 5/5 pass ([p2-02](evidence/p2-02-app-tests-and-lint.txt)) |
 | `ansible-playbook --syntax-check`; `ansible-lint` production profile | 2 | OK; 0 failures, 0 warnings, 14 files ([p2-02](evidence/p2-02-app-tests-and-lint.txt)) |
 | Playbook against Amazon Linux 2023 container, run twice | 2 | 12/12 checks; second run `changed=0` ([p2-01](evidence/p2-01-container-test.txt)) |
+| Session Manager plugin signature and fingerprint | 3 | Good signature, fingerprint matches AWS's published value ([p3-01](evidence/p3-01-session-manager-plugin.txt)) |
+| `packer validate -evaluate-datasources` (real AWS lookups) | 3 | Valid ([p3-02](evidence/p3-02-packer-init-validate.txt)) |
+| Image build: playbook on a real AL2023 server, then service, audit, SSH, kernel and IMDS checks | 3 | All passed; no temporary resources left ([p3-03](evidence/p3-03-packer-build-log.txt), [p3-04](evidence/p3-04-build-cleanup-and-ami.txt)) |
 
 *Planned:* k6 baseline against one instance, then the same test against the Auto Scaling group (p95 latency and error rate for both).
 
@@ -141,6 +184,10 @@ ansible/
 | 2 | `ansible-lint`: `syntax-check[unknown-module]: couldn't resolve module/action 'ansible.posix.sysctl'` | ansible-lint runs in its own pipx environment and can't see collections installed with Ansible | Declare the collection in `requirements.yml` (version range pinned); ansible-lint installs it from there, and the dependency is documented |
 | 2 | A local commit held 232 files instead of 14; the staged scan flagged email addresses | ansible-lint had downloaded the collection **into the repository folder** (`.ansible/`), and Python wrote a `__pycache__`; the scan and the commit ran in one chained command, so the commit happened anyway | Caught before any push. `.ansible/`, `__pycache__/` and `*.pyc` added to `.gitignore`, files removed from the index, commit amended to the 14 intended files. Lesson: run the scan as its own step and read the hits and the file count before committing |
 | 2 | Container test, first run: `[Errno 2] No such file or directory: '/etc/sysctl.d/.ansible_m_sysctl_….conf'` | The minimal container image has no `/etc/sysctl.d`; a real server does | The roles now create `/etc/sysctl.d`, `/etc/modprobe.d`, `/etc/security/limits.d` and `/etc/systemd/system` if missing (no change on a real server) |
+| 3 | `gpg --verify`: the expected line `Good signature from "AWS Systems Manager Session Manager"` seemed missing | The key's real name is "AWS SSM Session Manager"; the expected text came from AWS's example | The pass rule is "Good signature" **plus** the fingerprint AWS publishes; a name is only a label anyone can copy |
+| 3 | `packer validate` passed, but `packer validate -evaluate-datasources` failed: `No valid credential sources found` | Plain `validate` skips the AWS lookups. Packer's AWS library can't read the session format that `aws login` stores; the AWS CLI can | Run Packer after `eval "$(aws configure export-credentials --format env)"`: the same short-lived credentials passed as environment variables in that shell only (nothing written to disk, no long-lived keys). Lesson: validate with the real lookups before trusting "valid" |
+| 3 | Design note said Packer's temporary security group "must be restricted either way" | Packer's default source is `0.0.0.0/0`, but that applies only when Packer adds an SSH rule | Read the plugin source: with the Session Manager tunnel no ingress rule is created at all. Claim corrected; no restriction setting needed |
+| 3 | Harmless warnings in the build log: Python 3.9 interpreter discovery, `sftp`/`scp` transfer fallback, a `cryptography` deprecation | Ansible defaults on AL2023 (system Python 3.9) and over the tunnel | No action; noted so they aren't mistaken for failures. Pinning `ansible_python_interpreter` is a possible later clean-up |
 
 ## 9. Security considerations
 
@@ -148,7 +195,22 @@ ansible/
 
 ## 10. Controls and compliance
 
-*Planned mapping (rows added to [the control matrix](../../docs/compliance/control-matrix.md) as each control is built and verified):* CM-6, CM-7, SC-7, AC-17, SI-2, SC-28, with CIS Amazon Linux 2023 items pinned to a named benchmark version.
+Lab controls mapped to NIST SP 800-53 Rev. 5 and CIS (by title; item numbers pinned to a named benchmark version later). Full rows with evidence: [control matrix, Lab 2](../../docs/compliance/control-matrix.md#lab-2-highly-available-self-healing-web-tier).
+
+| # | Control | NIST | Phase |
+| --- | --- | --- | --- |
+| 2.01 | One reviewed, versioned image for every server | CM-2 | 3 |
+| 2.02 | Hardened OS settings baked into the image | CM-6 | 2, 3 |
+| 2.03 | Only what the web server needs runs (no SSH server, unused modules blocked, sandboxed app) | CM-7 | 2, 3 |
+| 2.04 | Audit daemon installed, enabled, running | AU-12 | 2, 3 |
+| 2.05 | OS patched in the image; servers replaced, not patched | SI-2 | 3 |
+| 2.06 | IMDSv2 required | AC-3 | 3 |
+| 2.07 | Image snapshot encrypted | SC-28 | 3 |
+| 2.08 | No inbound port for remote access, even during builds | AC-17 | 3 |
+| 2.09 | Tools verified by signature before install | SI-7 | 3 |
+| 2.10 | Configuration tested locally, then re-checked on a real server | SA-11 | 2, 3 |
+
+*Still planned (Phase 4):* SC-7 (security groups: app accepts traffic only from the load balancer), and the same controls proven on running servers.
 
 ## 11. Cost by design
 
@@ -170,6 +232,8 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-07:
 ## 12. Cleanup
 
 *Planned, every session:* `terraform destroy`, then confirm `terraform state list` is empty and the EC2 console shows no instances, volumes, load balancers or endpoints left. At the end of the lab: deregister the AMI and delete its snapshots.
+
+**Phase 3 build (2026-12-08):** Packer deleted its build server and every temporary resource; a read-only check found none left ([p3-04](evidence/p3-04-build-cleanup-and-ami.txt)). The AMI `olaolu-web-20261208-094830` and its snapshot are kept on purpose for Phase 4.
 
 ## 13. Results: before and after
 

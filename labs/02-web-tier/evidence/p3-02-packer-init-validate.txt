@@ -1,0 +1,17 @@
+# p3-02 Packer init + validate (Lab 2 Phase 3C, 2026-12-08)
+$ packer version
+Packer v1.16.3
+
+$ packer plugins installed
+~/.config/packer/plugins/github.com/hashicorp/amazon/packer-plugin-amazon_v1.8.4_x5.0_linux_amd64
+~/.config/packer/plugins/github.com/hashicorp/ansible/packer-plugin-ansible_v1.1.6_x5.0_linux_amd64
+
+$ packer fmt -check .
+(no output = formatted)
+
+$ packer validate -evaluate-datasources .   # without credentials in the environment
+Error: Datasource.Execute failed: No valid credential sources found
+
+$ eval "$(aws configure export-credentials --format env)"   # aws login session -> temporary env vars (not shown)
+$ packer validate -evaluate-datasources .
+The configuration is valid.
