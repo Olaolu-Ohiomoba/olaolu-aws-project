@@ -7,3 +7,9 @@ Actual spend for labs that create billable resources. All labs run on an AWS Fre
 | 1: Terraform foundation and keyless CI/CD | None that bill by the hour: S3 state and log buckets (KB-sized), one CloudTrail trail (management events, first copy), VPCs without NAT gateways or public IPv4 | Within the Free plan credit (Cost Explorer, December 2026) | Resources kept between sessions on purpose; see [Lab 1, section 11](../labs/01-foundation/README.md#11-cost-by-design) |
 
 Labs 2 onward add one row per working session: date, resources created, actual spend from Cost Explorer, and confirmation that everything billable was destroyed.
+
+## Lab 2: Highly available, self-healing web tier
+
+| Date | Session | Resources created | Actual spend | Destroyed and verified |
+| --- | --- | --- | --- | --- |
+| 2026-12-08 | Phase 3: first golden-image build (Packer) | Temporary build server (t4g.small, temporary public IPv4, 8 GB gp3) for about 8.5 minutes; AMI `olaolu-web-20261208-094830` with its 8 GB encrypted snapshot (kept) | Within the Free plan credit; Cost Explorer check pending (next day). Estimate: build under $0.01; snapshot up to about $0.40/month while kept | Build resources: yes, Packer deleted them and a check found 0 left ([p3-04](../labs/02-web-tier/evidence/p3-04-build-cleanup-and-ami.txt)). AMI and snapshot kept on purpose until Lab 2 wrap-up (Phase 7) |

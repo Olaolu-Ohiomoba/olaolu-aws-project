@@ -49,3 +49,9 @@ desktop.ini
 # Python bytecode caches
 __pycache__/
 *.pyc
+
+# Packer: plugin cache, crash logs, build manifests (contain AMI and account details)
+packer_cache/
+crash.log
+manifest.json
+*.pkrvars.hcl

@@ -63,6 +63,23 @@ Lab README: [labs/01-foundation/README.md](../../labs/01-foundation/README.md#10
 
 **Not yet covered in Lab 1 (CIS AWS Foundations, by title):** VPC flow logs (Lab 4), CloudTrail encrypted with KMS (Lab 5), CloudTrail integrated with CloudWatch Logs (Lab 4), multi-Region trail (blocked on this account type).
 
-## Labs 2–8
+## Lab 2: Highly available, self-healing web tier
+
+Lab README: [labs/02-web-tier/README.md](../../labs/02-web-tier/README.md#10-controls-and-compliance). NIST IDs and titles re-checked against the same OSCAL catalogue (Rev. 5.2.0) on 2026-12-08.
+
+| # | Control (plain English) | NIST SP 800-53 Rev. 5 | CIS item (by title) | Phase | How it is enforced | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2.01 | Every server starts from one reviewed, versioned image | CM-2 Baseline Configuration | n/a | 3 | Packer template and Ansible roles in Git; AMI tagged with `SourceAMI` and `AppVersion` | [p3-04](../../labs/02-web-tier/evidence/p3-04-build-cleanup-and-ami.txt), [p3-05](../../labs/02-web-tier/evidence/p3-05-ami-console.png) |
+| 2.02 | Hardened OS settings baked into the image | CM-6 Configuration Settings | CIS Amazon Linux 2023 network-parameter, core-dump, banner and account-file permission items | 2, 3 | `baseline` role: 22 kernel settings, core dumps off, banners, `/etc/shadow` 0000; applied on a real server and checked in the build | [p2-01](../../labs/02-web-tier/evidence/p2-01-container-test.txt), [p3-03](../../labs/02-web-tier/evidence/p3-03-packer-build-log.txt) |
+| 2.03 | Only what the web server needs runs | CM-7 Least Functionality | CIS Amazon Linux 2023: unused file-system kernel modules not available; SSH server not in use where not needed | 2, 3 | 7 kernel modules blocked; SSH server disabled at boot; app runs as a no-login user in a systemd sandbox | [p2-01](../../labs/02-web-tier/evidence/p2-01-container-test.txt), [p3-03](../../labs/02-web-tier/evidence/p3-03-packer-build-log.txt) |
+| 2.04 | Security events on the server are recorded | AU-12 Audit Record Generation | CIS Amazon Linux 2023: auditd installed; auditd service enabled and active | 2, 3 | `auditd` installed and enabled by the `baseline` role; enabled and active verified in the build | [p3-03](../../labs/02-web-tier/evidence/p3-03-packer-build-log.txt) |
+| 2.05 | OS patched before the image is saved; running servers are replaced, not patched | SI-2 Flaw Remediation | CIS Amazon Linux 2023: updates and patches installed | 3 | `dnf -y upgrade` on the newest AL2023 base image in every build (ADR-002) | [p3-03](../../labs/02-web-tier/evidence/p3-03-packer-build-log.txt) |
+| 2.06 | Instance metadata needs a session token (IMDSv2) | AC-3 Access Enforcement | CIS AWS Foundations: EC2 Metadata Service allows IMDSv2 only | 3 | `http_tokens = required` on the build server; `imds_support = v2.0` on the AMI; IMDSv1 refused (401) in the build | [p3-03](../../labs/02-web-tier/evidence/p3-03-packer-build-log.txt), [p3-04](../../labs/02-web-tier/evidence/p3-04-build-cleanup-and-ami.txt) |
+| 2.07 | Image snapshot encrypted at rest | SC-28 Protection of Information at Rest | CIS AWS Foundations: EBS volume encryption enabled | 3 | Account default EBS encryption (Lab 1, row 1.17) applies to the build volume and the AMI snapshot | [p3-04](../../labs/02-web-tier/evidence/p3-04-build-cleanup-and-ami.txt) |
+| 2.08 | No inbound port for remote access, even during builds | AC-17 Remote Access | n/a | 3 | Packer reaches the build server only through a Session Manager tunnel (IAM-controlled, logged in CloudTrail); temporary security group has no inbound rule | [p3-03](../../labs/02-web-tier/evidence/p3-03-packer-build-log.txt) |
+| 2.09 | Tools verified before installing | SI-7 Software, Firmware, and Information Integrity | n/a | 3 | Session Manager plugin: GPG signature checked and key fingerprint compared with AWS's published value | [p3-01](../../labs/02-web-tier/evidence/p3-01-session-manager-plugin.txt) |
+| 2.10 | Configuration tested before it reaches AWS, then re-checked on a real server | SA-11 Developer Testing and Evaluation | n/a | 2, 3 | App tests, ansible-lint (production profile), container test run twice, then the build's checks; any failure stops the build | [p2-02](../../labs/02-web-tier/evidence/p2-02-app-tests-and-lint.txt), [p2-01](../../labs/02-web-tier/evidence/p2-01-container-test.txt), [p3-03](../../labs/02-web-tier/evidence/p3-03-packer-build-log.txt) |
+
+## Labs 3–8
 
 Rows are added at the end of each phase that adds a control.

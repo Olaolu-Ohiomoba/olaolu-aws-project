@@ -1,0 +1,218 @@
+# p3-03 First Packer build (Lab 2 Phase 3D, 2026-12-08): full log, account ID redacted
+2026-12-08T03:48:32-06:00: ==> lab2-web.amazon-ebs.web: Prevalidating any provided VPC information
+2026-12-08T03:48:32-06:00: ==> lab2-web.amazon-ebs.web: Prevalidating AMI Name: olaolu-web-20261208-094830
+2026-12-08T03:48:32-06:00: ==> lab2-web.amazon-ebs.web: Found Image ID: ami-028f404646f554997
+2026-12-08T03:48:32-06:00: ==> lab2-web.amazon-ebs.web: Found Subnet ID: subnet-09b18327b4955ae96
+2026-12-08T03:48:32-06:00: ==> lab2-web.amazon-ebs.web: Creating temporary keypair: packer_6b17d26e-2023-a03b-ce84-d7907cd5e563
+2026-12-08T03:48:32-06:00: ==> lab2-web.amazon-ebs.web: Creating temporary security group for this instance: packer_6b17d270-8588-2135-6ba6-c6714427c440
+2026-12-08T03:48:33-06:00: ==> lab2-web.amazon-ebs.web: Creating temporary instance profile for this instance: packer-6b17d271-a564-5479-0c1c-bc39e22019c8
+2026-12-08T03:48:33-06:00: ==> lab2-web.amazon-ebs.web: Creating temporary role for this instance: packer-6b17d271-a564-5479-0c1c-bc39e22019c8
+2026-12-08T03:48:33-06:00: ==> lab2-web.amazon-ebs.web: Attaching policy to the temporary role: packer-6b17d271-a564-5479-0c1c-bc39e22019c8
+2026-12-08T03:48:33-06:00: ==> lab2-web.amazon-ebs.web: Waiting for the change to propagate because of eventual consistency...
+2026-12-08T03:48:43-06:00: ==> lab2-web.amazon-ebs.web: Launching a source AWS instance...
+2026-12-08T03:48:43-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Lab": "02-web-tier"
+2026-12-08T03:48:43-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "ManagedBy": "packer"
+2026-12-08T03:48:43-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Name": "olaolu-dev-packer-build"
+2026-12-08T03:48:43-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Owner": "Olaolu-Ohiomoba"
+2026-12-08T03:48:43-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Project": "olaolu-aws-project"
+2026-12-08T03:48:43-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Environment": "dev"
+2026-12-08T03:48:43-06:00: ==> lab2-web.amazon-ebs.web: changing public IP address config to true for instance on subnet "subnet-09b18327b4955ae96"
+2026-12-08T03:48:44-06:00: ==> lab2-web.amazon-ebs.web: Instance ID: i-0536d2298d40daf18
+2026-12-08T03:48:44-06:00: ==> lab2-web.amazon-ebs.web: Waiting for instance (i-0536d2298d40daf18) to become ready...
+2026-12-08T03:49:00-06:00: ==> lab2-web.amazon-ebs.web: Using SSH communicator to connect: localhost
+2026-12-08T03:49:00-06:00: ==> lab2-web.amazon-ebs.web: Waiting for SSH to become available...
+2026-12-08T03:49:00-06:00: ==> lab2-web.amazon-ebs.web: Starting portForwarding session "44d824a8-3031-701d-5168-cda575e77694-veilr3cl6tjtbvp4d2ijxjsnvi".
+2026-12-08T03:49:00-06:00: ==> lab2-web.amazon-ebs.web: Starting session with SessionId: 44d824a8-3031-701d-5168-cda575e77694-veilr3cl6tjtbvp4d2ijxjsnvi
+2026-12-08T03:49:01-06:00: ==> lab2-web.amazon-ebs.web: Port 8141 opened for sessionId 44d824a8-3031-701d-5168-cda575e77694-veilr3cl6tjtbvp4d2ijxjsnvi.
+2026-12-08T03:49:01-06:00: ==> lab2-web.amazon-ebs.web: Waiting for connections...
+2026-12-08T03:49:05-06:00: ==> lab2-web.amazon-ebs.web: Connection accepted for session [44d824a8-3031-701d-5168-cda575e77694-veilr3cl6tjtbvp4d2ijxjsnvi]
+2026-12-08T03:49:05-06:00: ==> lab2-web.amazon-ebs.web: Connected to SSH!
+2026-12-08T03:49:05-06:00: ==> lab2-web.amazon-ebs.web: Provisioning with shell script: /tmp/packer-shell1730955478
+2026-12-08T03:49:08-06:00: ==> lab2-web.amazon-ebs.web: Amazon Linux 2023 repository                     84 MB/s |  93 MB     00:01
+2026-12-08T03:50:05-06:00: ==> lab2-web.amazon-ebs.web: Amazon Linux 2023 Kernel Livepatch repository   1.0 MB/s | 120 kB     00:00
+2026-12-08T03:50:05-06:00: ==> lab2-web.amazon-ebs.web: Last metadata expiration check: 0:00:01 ago on Tue Dec  8 09:50:05 2026.
+2026-12-08T03:50:11-06:00: ==> lab2-web.amazon-ebs.web: Dependencies resolved.
+2026-12-08T03:50:11-06:00: ==> lab2-web.amazon-ebs.web: Nothing to do.
+2026-12-08T03:50:11-06:00: ==> lab2-web.amazon-ebs.web: Complete!
+2026-12-08T03:50:13-06:00: ==> lab2-web.amazon-ebs.web: 17 files removed
+2026-12-08T03:50:14-06:00: ==> lab2-web.amazon-ebs.web: Provisioning with Ansible...
+2026-12-08T03:50:14-06:00: ==> lab2-web.amazon-ebs.web: Setting up proxy adapter for Ansible....
+2026-12-08T03:50:14-06:00: ==> lab2-web.amazon-ebs.web: Executing Ansible Galaxy
+2026-12-08T03:50:14-06:00: ==> lab2-web.amazon-ebs.web: /home/olaol/.local/share/pipx/venvs/ansible/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+2026-12-08T03:50:14-06:00: ==> lab2-web.amazon-ebs.web:   from cryptography.hazmat.primitives.asymmetric.dsa import (
+2026-12-08T03:50:15-06:00: ==> lab2-web.amazon-ebs.web: Starting galaxy collection install process
+2026-12-08T03:50:15-06:00: ==> lab2-web.amazon-ebs.web: Nothing to do. All requested collections are already installed. If you want to reinstall them, consider using `--force`.
+2026-12-08T03:50:15-06:00: ==> lab2-web.amazon-ebs.web: Executing Ansible: ansible-playbook -e packer_build_name="web" -e packer_builder_type=amazon-ebs --ssh-extra-args '-o IdentitiesOnly=yes' --extra-vars webapp_version=20261208-094830 -e ansible_ssh_private_key_file=/tmp/ansible-key1076936637 -i /tmp/packer-provisioner-ansible420554984 /home/olaol/dev/olaolu-aws-project/labs/02-web-tier/ansible/playbook.yml
+2026-12-08T03:50:15-06:00: ==> lab2-web.amazon-ebs.web: /home/olaol/.local/share/pipx/venvs/ansible/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+2026-12-08T03:50:15-06:00: ==> lab2-web.amazon-ebs.web:   from cryptography.hazmat.primitives.asymmetric.dsa import (
+2026-12-08T03:50:15-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:50:15-06:00: ==> lab2-web.amazon-ebs.web: PLAY [Configure the Lab 2 web server] ******************************************
+2026-12-08T03:50:15-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:50:15-06:00: ==> lab2-web.amazon-ebs.web: TASK [Gathering Facts] *********************************************************
+2026-12-08T03:50:18-06:00: ==> lab2-web.amazon-ebs.web: [WARNING]: Host 'default' is using the discovered Python interpreter at '/usr/bin/python3.9', but future installation of another Python interpreter could cause a different interpreter to be discovered. See https://docs.ansible.com/ansible-core/2.21/reference_appendices/interpreter_discovery.html for more information.
+2026-12-08T03:50:18-06:00: ==> lab2-web.amazon-ebs.web: [WARNING]: sftp transfer mechanism failed on [127.0.0.1]. Use ANSIBLE_DEBUG=1 to see detailed information
+2026-12-08T03:50:18-06:00: ==> lab2-web.amazon-ebs.web: [WARNING]: scp transfer mechanism failed on [127.0.0.1]. Use ANSIBLE_DEBUG=1 to see detailed information
+2026-12-08T03:50:18-06:00: ==> lab2-web.amazon-ebs.web: ok: [default]
+2026-12-08T03:50:18-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:50:18-06:00: ==> lab2-web.amazon-ebs.web: TASK [baseline : Make sure the configuration folders exist] ********************
+2026-12-08T03:50:23-06:00: ==> lab2-web.amazon-ebs.web: ok: [default] => (item=/etc/sysctl.d)
+2026-12-08T03:50:23-06:00: ==> lab2-web.amazon-ebs.web: ok: [default] => (item=/etc/modprobe.d)
+2026-12-08T03:50:23-06:00: ==> lab2-web.amazon-ebs.web: ok: [default] => (item=/etc/security/limits.d)
+2026-12-08T03:50:23-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:50:23-06:00: ==> lab2-web.amazon-ebs.web: TASK [baseline : Apply kernel network and memory settings] *********************
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.ip_forward)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.conf.all.send_redirects)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.conf.default.send_redirects)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.conf.all.accept_redirects)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.conf.default.accept_redirects)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.conf.all.secure_redirects)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.conf.default.secure_redirects)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.conf.all.accept_source_route)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.conf.default.accept_source_route)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.conf.all.log_martians)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.conf.default.log_martians)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.conf.all.rp_filter)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.conf.default.rp_filter)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.icmp_echo_ignore_broadcasts)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.icmp_ignore_bogus_error_responses)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv4.tcp_syncookies)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv6.conf.all.accept_redirects)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv6.conf.default.accept_redirects)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv6.conf.all.accept_ra)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=net.ipv6.conf.default.accept_ra)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=kernel.randomize_va_space)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=fs.suid_dumpable)
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:51:00-06:00: ==> lab2-web.amazon-ebs.web: TASK [baseline : Stop unused kernel modules from loading] **********************
+2026-12-08T03:51:04-06:00: ==> lab2-web.amazon-ebs.web: changed: [default]
+2026-12-08T03:51:04-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:51:04-06:00: ==> lab2-web.amazon-ebs.web: TASK [baseline : Disable core dumps for all users] *****************************
+2026-12-08T03:51:07-06:00: ==> lab2-web.amazon-ebs.web: changed: [default]
+2026-12-08T03:51:07-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:51:07-06:00: ==> lab2-web.amazon-ebs.web: TASK [baseline : Set the login warning banners] ********************************
+2026-12-08T03:51:17-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=/etc/issue)
+2026-12-08T03:51:17-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=/etc/issue.net)
+2026-12-08T03:51:17-06:00: ==> lab2-web.amazon-ebs.web: changed: [default] => (item=/etc/motd)
+2026-12-08T03:51:17-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:51:17-06:00: ==> lab2-web.amazon-ebs.web: TASK [baseline : Restrict permissions on account files] ************************
+2026-12-08T03:51:23-06:00: ==> lab2-web.amazon-ebs.web: ok: [default] => (item=/etc/passwd)
+2026-12-08T03:51:23-06:00: ==> lab2-web.amazon-ebs.web: ok: [default] => (item=/etc/group)
+2026-12-08T03:51:23-06:00: ==> lab2-web.amazon-ebs.web: ok: [default] => (item=/etc/shadow)
+2026-12-08T03:51:23-06:00: ==> lab2-web.amazon-ebs.web: ok: [default] => (item=/etc/gshadow)
+2026-12-08T03:51:23-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:51:23-06:00: ==> lab2-web.amazon-ebs.web: TASK [baseline : Install the audit daemon] *************************************
+2026-12-08T03:52:25-06:00: ==> lab2-web.amazon-ebs.web: ok: [default]
+2026-12-08T03:52:25-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:25-06:00: ==> lab2-web.amazon-ebs.web: TASK [baseline : Enable the audit daemon at boot] ******************************
+2026-12-08T03:52:28-06:00: ==> lab2-web.amazon-ebs.web: ok: [default]
+2026-12-08T03:52:28-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:28-06:00: ==> lab2-web.amazon-ebs.web: TASK [baseline : Disable the SSH server at boot] *******************************
+2026-12-08T03:52:30-06:00: ==> lab2-web.amazon-ebs.web: changed: [default]
+2026-12-08T03:52:30-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:30-06:00: ==> lab2-web.amazon-ebs.web: TASK [webapp : Create the webapp system group] *********************************
+2026-12-08T03:52:32-06:00: ==> lab2-web.amazon-ebs.web: changed: [default]
+2026-12-08T03:52:32-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:32-06:00: ==> lab2-web.amazon-ebs.web: TASK [webapp : Create the webapp system user (no login shell, no home directory)] ***
+2026-12-08T03:52:33-06:00: ==> lab2-web.amazon-ebs.web: changed: [default]
+2026-12-08T03:52:33-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:33-06:00: ==> lab2-web.amazon-ebs.web: TASK [webapp : Create the install directory] ***********************************
+2026-12-08T03:52:35-06:00: ==> lab2-web.amazon-ebs.web: changed: [default]
+2026-12-08T03:52:35-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:35-06:00: ==> lab2-web.amazon-ebs.web: TASK [webapp : Install the app] ************************************************
+2026-12-08T03:52:38-06:00: ==> lab2-web.amazon-ebs.web: changed: [default]
+2026-12-08T03:52:38-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:38-06:00: ==> lab2-web.amazon-ebs.web: TASK [webapp : Create the config directory] ************************************
+2026-12-08T03:52:41-06:00: ==> lab2-web.amazon-ebs.web: changed: [default]
+2026-12-08T03:52:41-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:41-06:00: ==> lab2-web.amazon-ebs.web: TASK [webapp : Write the app settings] *****************************************
+2026-12-08T03:52:44-06:00: ==> lab2-web.amazon-ebs.web: changed: [default]
+2026-12-08T03:52:44-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:44-06:00: ==> lab2-web.amazon-ebs.web: TASK [webapp : Make sure the systemd unit folder exists] ***********************
+2026-12-08T03:52:45-06:00: ==> lab2-web.amazon-ebs.web: ok: [default]
+2026-12-08T03:52:45-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:45-06:00: ==> lab2-web.amazon-ebs.web: TASK [webapp : Install the systemd unit] ***************************************
+2026-12-08T03:52:49-06:00: ==> lab2-web.amazon-ebs.web: changed: [default]
+2026-12-08T03:52:49-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:49-06:00: ==> lab2-web.amazon-ebs.web: TASK [webapp : Enable and start the service] ***********************************
+2026-12-08T03:52:51-06:00: ==> lab2-web.amazon-ebs.web: changed: [default]
+2026-12-08T03:52:51-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:51-06:00: ==> lab2-web.amazon-ebs.web: RUNNING HANDLER [webapp : Restart webapp] **************************************
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: changed: [default]
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: PLAY RECAP *********************************************************************
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: default                    : ok=20   changed=14   unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: Provisioning with shell script: /tmp/packer-shell4204719156
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: == webapp service
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: enabled
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: active
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: == /health
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: ok
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web:
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: == auditd
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: enabled
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: active
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: == sshd at boot (expect disabled)
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: disabled
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: == kernel settings
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: net.ipv4.ip_forward = 0
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: net.ipv4.tcp_syncookies = 1
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: kernel.randomize_va_space = 2
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: == IMDSv2 (token required)
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: t4g.small
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: == IMDSv1 refused (expect 401)
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: 401
+2026-12-08T03:52:54-06:00: ==> lab2-web.amazon-ebs.web: Provisioning with shell script: /tmp/packer-shell2624756855
+2026-12-08T03:52:55-06:00: ==> lab2-web.amazon-ebs.web: Stopping the source instance...
+2026-12-08T03:52:55-06:00: ==> lab2-web.amazon-ebs.web: Stopping instance
+2026-12-08T03:52:56-06:00: ==> lab2-web.amazon-ebs.web: Waiting for the instance to stop...
+2026-12-08T03:52:56-06:00: ==> lab2-web.amazon-ebs.web: Exiting session with sessionId: 44d824a8-3031-701d-5168-cda575e77694-veilr3cl6tjtbvp4d2ijxjsnvi.
+2026-12-08T03:53:11-06:00: ==> lab2-web.amazon-ebs.web: Creating AMI olaolu-web-20261208-094830 from instance i-0536d2298d40daf18
+2026-12-08T03:53:11-06:00: ==> lab2-web.amazon-ebs.web: Attaching run tags to AMI...
+2026-12-08T03:53:11-06:00: ==> lab2-web.amazon-ebs.web: AMI: ami-00f162b0a8db24ba1
+2026-12-08T03:53:11-06:00: ==> lab2-web.amazon-ebs.web: Waiting for AMI to become ready...
+2026-12-08T03:56:55-06:00: ==> lab2-web.amazon-ebs.web: Skipping Enable AMI deprecation...
+2026-12-08T03:56:55-06:00: ==> lab2-web.amazon-ebs.web: Skipping Enable AMI deregistration protection...
+2026-12-08T03:56:55-06:00: ==> lab2-web.amazon-ebs.web: Modifying attributes on AMI (ami-00f162b0a8db24ba1)...
+2026-12-08T03:56:55-06:00: ==> lab2-web.amazon-ebs.web: Modifying: description
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Modifying: imds_support
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Modifying attributes on snapshot (snap-0404fb421c5f9576b)...
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tags to AMI (ami-00f162b0a8db24ba1)...
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Tagging snapshot: snap-0404fb421c5f9576b
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Creating AMI tags
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "SourceAMI": "ami-028f404646f554997"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "AppVersion": "20261208-094830"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Environment": "dev"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Lab": "02-web-tier"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "ManagedBy": "packer"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Name": "olaolu-web-20261208-094830"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Owner": "Olaolu-Ohiomoba"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Project": "olaolu-aws-project"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Creating snapshot tags
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Name": "olaolu-web-20261208-094830"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Owner": "Olaolu-Ohiomoba"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Project": "olaolu-aws-project"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Environment": "dev"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "Lab": "02-web-tier"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Adding tag: "ManagedBy": "packer"
+2026-12-08T03:56:56-06:00: ==> lab2-web.amazon-ebs.web: Terminating the source AWS instance...
+2026-12-08T03:57:12-06:00: ==> lab2-web.amazon-ebs.web: Cleaning up any extra volumes...
+2026-12-08T03:57:12-06:00: ==> lab2-web.amazon-ebs.web: No volumes to clean up, skipping
+2026-12-08T03:57:12-06:00: ==> lab2-web.amazon-ebs.web: Detaching temporary role from instance profile...
+2026-12-08T03:57:13-06:00: ==> lab2-web.amazon-ebs.web: Removing policy from temporary role...
+2026-12-08T03:57:13-06:00: ==> lab2-web.amazon-ebs.web: Deleting temporary role...
+2026-12-08T03:57:13-06:00: ==> lab2-web.amazon-ebs.web: Deleting temporary instance profile...
+2026-12-08T03:57:13-06:00: ==> lab2-web.amazon-ebs.web: Deleting temporary security group...
+2026-12-08T03:57:13-06:00: ==> lab2-web.amazon-ebs.web: Deleting temporary keypair...
+2026-12-08T03:57:14-06:00: ==> lab2-web.amazon-ebs.web: Running post-processor:  (type manifest)
+2026-12-08T03:57:14-06:00: Build 'lab2-web.amazon-ebs.web' finished after 8 minutes 30 seconds.
+
+==> Wait completed after 8 minutes 30 seconds
+
+==> Builds finished. The artifacts of successful builds are:
+--> lab2-web.amazon-ebs.web: AMIs were created:
+us-east-2: ami-00f162b0a8db24ba1
+
+--> lab2-web.amazon-ebs.web: AMIs were created:
+us-east-2: ami-00f162b0a8db24ba1
+

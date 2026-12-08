@@ -1,0 +1,25 @@
+# p3-04 After the build: no leftovers + AMI settings (2026-12-08, read-only AWS CLI)
+non-terminated Lab 2 instances: 0
+packer_* security groups: 0
+packer_* key pairs: 0
+packer* IAM roles: 0
+packer* instance profiles: 0
+unattached EBS volumes: 0
+Elastic IPs: 0
+
+AMI: Name State Arch ImdsSupport Public Encrypted SizeGB Snapshot
+olaolu-web-20261208-094830	available	arm64	v2.0	False	True	8	snap-0404fb421c5f9576b
+-----------------------------------------------
+|               DescribeImages                |
++--------------+------------------------------+
+|      Key     |            Value             |
++--------------+------------------------------+
+|  Name        |  olaolu-web-20261208-094830  |
+|  AppVersion  |  20261208-094830             |
+|  Environment |  dev                         |
+|  ManagedBy   |  packer                      |
+|  Owner       |  Olaolu-Ohiomoba             |
+|  SourceAMI   |  ami-028f404646f554997       |
+|  Project     |  olaolu-aws-project          |
+|  Lab         |  02-web-tier                 |
++--------------+------------------------------+

@@ -1,0 +1,17 @@
+== fingerprint
+pub   nistp256 2025-01-22 [SC]
+      7959 6371 24CE 093A D501  D47A 2C4D 4AFF 6F67 57EE
+uid           [ unknown] AWS SSM Session Manager <session-manager-plugin-signer@amazon.com> (AWS Systems Manager Session Manager Plugin Linux Signer Key)
+
+== signature
+gpg: Signature made Fri Oct  9 19:20:21 2026 CDT
+gpg:                using ECDSA key 2C4D4AFF6F6757EE
+gpg: Good signature from "AWS SSM Session Manager <session-manager-plugin-signer@amazon.com> (AWS Systems Manager Session Manager Plugin Linux Signer Key)" [unknown]
+gpg: WARNING: This key is not certified with a trusted signature!
+gpg:          There is no indication that the signature belongs to the owner.
+Primary key fingerprint: 7959 6371 24CE 093A D501  D47A 2C4D 4AFF 6F67 57EE
+== plugin
+
+The Session Manager plugin was installed successfully. Use the AWS CLI to start a session.
+
+1.2.896.0
