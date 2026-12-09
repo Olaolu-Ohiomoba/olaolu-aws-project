@@ -1,0 +1,72 @@
+# p5-07 Drill 2: lose an Availability Zone (simulated) under load (2026-12-09)
+# k6 10 VUs, 15 s ramp, 4 min 30 s hold, from Olu's laptop. At 11:46:35 UTC the Auto Scaling group was changed to
+# the us-east-2b private subnet only (aws autoscaling update-auto-scaling-group --vpc-zone-identifier), as if 2a were
+# unusable. SIMULATION: a real AZ failure can't be triggered; interface endpoints stay in 2a (ADR-003); the change
+# is drift from Terraform (removed by the destroy at the end of the session). Lab measurement.
+
+## k6 result
+    ✓ 'rate>0.99' rate=100.00%
+    ✓ 'p(95)<500' p(95)=55.24ms
+    ✓ 'rate<0.01' rate=0.00%
+    ✓ status 200
+    ✓ is the Lab 2 page
+    http_req_duration..............: avg=51.21ms  p(50)=42.07ms  p(95)=55.24ms  p(99)=75.92ms  max=2.19s   
+    http_req_failed................: 0.00%  0 out of 5237
+    http_reqs......................: 5237   16.363379/s
+k6 exit=0
+
+## Target health changes (poll every 5 s, UTC)
+11:45:34 i-069d481f65c31d3ce:healthy i-0ca356162dc93b8d1:healthy 
+11:46:54 i-069d481f65c31d3ce:healthy i-0ad20cc860f75a652:initial i-0ca356162dc93b8d1:draining 
+11:47:07 i-069d481f65c31d3ce:healthy i-0ad20cc860f75a652:unhealthy i-0ca356162dc93b8d1:draining 
+11:47:23 i-069d481f65c31d3ce:healthy i-0ad20cc860f75a652:unhealthy 
+11:47:36 i-069d481f65c31d3ce:healthy i-0ad20cc860f75a652:healthy 
+
+## Auto Scaling activities
+2026-12-09T11:46:53.288000+00:00	2026-12-09T11:47:45+00:00	Successful	At 2026-12-09T11:46:42Z instances were launched to compensate for instances in  invalid availability zones  us-east-2a resulting in more than desired number of instances in the group.  At 2026-12-09T11:46:53Z an instance was taken out of service in response to a difference between desired and actual capacity, shrinking the capacity from 3 to 2.  At 2026-12-09T11:46:53Z instance i-0ca356162dc93b8d1 was selected for termination.
+2026-12-09T11:46:44.492000+00:00	2026-12-09T11:47:49+00:00	Successful	At 2026-12-09T11:46:38Z a user request removed the zones us-east-2a from this AutoScalingGroup making them invalid.  At 2026-12-09T11:46:42Z invalid availability zones  us-east-2a had  1 instances respectively. An instance was launched to aid in  migrating instances from these zones to valid ones.
+None
+
+## Requests per server per 10 s
+window(UTC) | failed | i-069d481f65c31d3ce us-east-2b | i-0ad20cc860f75a652 us-east-2b | i-0ca356162dc93b8d1 us-east-2a
+11:45:30   |      0 |    12 |     0 |    14
+11:45:40   |      0 |    65 |     0 |    64
+11:45:50   |      0 |    76 |     0 |    74
+11:46:00   |      0 |    90 |     0 |    90
+11:46:10   |      0 |    90 |     0 |    90
+11:46:20   |      0 |    94 |     0 |    96
+11:46:30   |      0 |    76 |     0 |    74
+11:46:40   |      0 |    80 |     0 |    80
+11:46:50   |      0 |   136 |     0 |    42
+11:47:00   |      0 |   180 |     0 |     0
+11:47:10   |      0 |   149 |     0 |     0
+11:47:20   |      0 |   179 |     0 |     0
+11:47:30   |      0 |   151 |    38 |     0
+11:47:40   |      0 |    76 |    74 |     0
+11:47:50   |      0 |    89 |    90 |     0
+11:48:00   |      0 |    90 |    90 |     0
+11:48:10   |      0 |    91 |    90 |     0
+11:48:20   |      0 |    70 |    70 |     0
+11:48:30   |      0 |    94 |    96 |     0
+11:48:40   |      0 |    90 |    90 |     0
+11:48:50   |      0 |    70 |    70 |     0
+11:49:00   |      0 |    90 |    90 |     0
+11:49:10   |      0 |    96 |    94 |     0
+11:49:20   |      0 |    90 |    90 |     0
+11:49:30   |      0 |    74 |    76 |     0
+11:49:40   |      0 |    90 |    90 |     0
+11:49:50   |      0 |    96 |    94 |     0
+11:50:00   |      0 |    70 |    70 |     0
+11:50:10   |      0 |    94 |    96 |     0
+11:50:20   |      0 |    90 |    90 |     0
+11:50:30   |      0 |    89 |    88 |     0
+11:50:40   |      0 |    43 |    44 |     0
+11:50:50   |      0 |     7 |     6 |     0
+
+## Timeline
+11:46:35 2a removed from the group; 11:46:42 Auto Scaling launches a replacement in 2b FIRST (temporarily 3 instances)
+11:46:53 the 2a server is taken out of service: deregistered and DRAINING (30 s), not killed
+11:46:54-11:47:30 the existing 2b server carries all new traffic; in-flight requests on 2a finish
+11:47:36 new 2b server healthy; traffic 50/50 again across two 2b servers
+Result: 0 failed of 5237 (0.00%), p95 55.2 ms, all thresholds passed. Planned removal (deregister + drain) = no user-visible errors,
+unlike drill 1's unplanned termination (1.65%).

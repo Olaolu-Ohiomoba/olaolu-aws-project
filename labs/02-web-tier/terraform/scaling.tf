@@ -16,9 +16,12 @@ resource "aws_autoscaling_policy" "cpu_target" {
   }
 }
 
-# "Stop the rollout" signal for instance refresh: any target the load balancer
-# marks unhealthy for one minute. Missing data (no traffic yet) counts as OK, so
-# the alarm is not in INSUFFICIENT_DATA when a refresh starts.
+# "Stop the rollout" signal for instance refresh: a target the load balancer
+# marks unhealthy in 3 one-minute periods in a row. A new server can be
+# unhealthy for ~30 s while it boots (seen in Phase 5 session A, p5-03), so a
+# 1-minute rule could roll back a good release; a broken image stays unhealthy
+# and trips this after ~3-4 minutes (instead of AWS's one-hour retry).
+# Missing data (no traffic yet) counts as OK.
 resource "aws_cloudwatch_metric_alarm" "unhealthy_targets" {
   alarm_name          = "olaolu-dev-web-unhealthy-targets"
   alarm_description   = "Lab 2: a web server failed the load balancer health check; stops and rolls back an instance refresh"
@@ -26,7 +29,8 @@ resource "aws_cloudwatch_metric_alarm" "unhealthy_targets" {
   metric_name         = "UnHealthyHostCount"
   statistic           = "Maximum"
   period              = 60
-  evaluation_periods  = 1
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
   threshold           = 0
   comparison_operator = "GreaterThanThreshold"
   treat_missing_data  = "notBreaching"

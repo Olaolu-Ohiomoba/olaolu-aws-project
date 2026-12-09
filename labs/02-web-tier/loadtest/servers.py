@@ -6,6 +6,7 @@ Shows traffic moving between servers during a drill (a server terminated, an AZ 
 import json
 import sys
 from collections import Counter, defaultdict
+from datetime import datetime, timezone
 
 windows = defaultdict(Counter)
 failed = Counter()
@@ -14,7 +15,9 @@ for line in open(sys.argv[1], encoding="utf-8"):
     if point.get("type") != "Point":
         continue
     data = point["data"]
-    window = data["time"][11:18] + "0"          # HH:MM:S0, UTC
+    # k6 writes local time with an offset; convert to UTC for comparing with AWS times
+    t = datetime.fromisoformat(data["time"]).astimezone(timezone.utc)
+    window = t.strftime("%H:%M:") + str(t.second // 10) + "0"   # HH:MM:S0, UTC
     if point["metric"] == "served_by":
         windows[window][data["tags"].get("server", "?")] += int(data["value"])
     elif point["metric"] == "http_req_failed" and data["value"]:

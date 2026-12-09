@@ -1,0 +1,73 @@
+# p5-04 sshd investigation on a running web server (2026-12-09, ~11:30Z)
+# Systems Manager Run Command AWS-RunShellScript on i-0c16bae87c599af1c (read-only commands; no SSH).
+# Run 1 status 'Failed' only because the last grep found no enabled symlinks (exit 1) - itself a result.
+# cloud-init.log lines shortened: the long 'cfg = {...}' dumps are omitted.
+
+== is-enabled / is-active
+disabled
+active
+== status
+● sshd.service - OpenSSH server daemon
+     Loaded: loaded (/usr/lib/systemd/system/sshd.service; disabled; preset: enabled)
+     Active: active (running) since Wed 2026-12-09 11:26:14 UTC; 3min 43s ago
+       Docs: man:sshd(8)
+             man:sshd_config(5)
+   Main PID: 1995 (sshd)
+== journal this boot
+Dec 09 11:26:14 ip-10-10-10-248.us-east-2.compute.internal systemd[1]: Starting sshd.service - OpenSSH server daemon...
+Dec 09 11:26:14 ip-10-10-10-248.us-east-2.compute.internal sshd[1995]: Server listening on 0.0.0.0 port 22.
+Dec 09 11:26:14 ip-10-10-10-248.us-east-2.compute.internal systemd[1]: Started sshd.service - OpenSSH server daemon.
+Dec 09 11:26:14 ip-10-10-10-248.us-east-2.compute.internal sshd[1995]: Server listening on :: port 22.
+== reverse dependencies
+sshd.service
+● └─cloud-init.service
+== unit files
+UNIT FILE            STATE    PRESET
+sshd-keygen@.service disabled disabled
+sshd.service         disabled enabled
+sshd@.service        static   -
+sshd.socket          disabled disabled
+sshd-keygen.target   static   -
+
+5 unit files listed.
+== presets
+enable sshd.service
+== cloud-init log (ssh lines)
+2026-12-08 09:48:56,650 - handlers.py[DEBUG]: start: init-network/config-ssh: running config-ssh with frequency once-per-instance
+2026-12-08 09:48:57,225 - subp.py[DEBUG]: Running command ['systemctl', 'status', 'sshd'] with allowed return codes [0] (shell=False, capture=True)
+2026-12-08 09:48:57,247 - cc_set_passwords.py[DEBUG]: No need to restart SSH service, PasswordAuthentication not updated.
+2026-12-08 09:48:57,740 - handlers.py[DEBUG]: start: modules-final/config-ssh-authkey-fingerprints: running config-ssh-authkey-fingerprints with frequency once-per-instance
+2026-12-09 11:26:14,778 - handlers.py[DEBUG]: start: init-network/config-ssh: running config-ssh with frequency once-per-instance
+2026-12-09 11:26:15,332 - subp.py[DEBUG]: Running command ['systemctl', 'status', 'sshd'] with allowed return codes [0] (shell=False, capture=True)
+2026-12-09 11:26:15,659 - cc_set_passwords.py[DEBUG]: No need to restart SSH service, PasswordAuthentication not updated.
+2026-12-09 11:26:16,137 - handlers.py[DEBUG]: start: modules-final/config-ssh-authkey-fingerprints: running config-ssh-authkey-fingerprints with frequency once-per-instance
+== enabled symlinks
+	failed to run commands: exit status 1
+(no sshd symlinks in any .wants directory)
+
+## Run 2: how cloud-init.service refers to sshd
+1:# /usr/lib/systemd/system/cloud-init.service
+5:Wants=cloud-init-local.service
+6:Wants=sshd-keygen.service
+7:Wants=sshd.service
+8:After=cloud-init-local.service
+9:After=systemd-networkd-wait-online.service
+10:Before=network-online.target
+11:Before=sshd-keygen.service
+12:Before=sshd.service
+13:Before=systemd-user-sessions.service
+== drop-ins
+ls: cannot access '/etc/systemd/system/cloud-init.service.d/': No such file or directory
+ls: cannot access '/usr/lib/systemd/system/cloud-init.service.d/': No such file or directory
+== show
+Requires=system.slice
+Wants=sshd-keygen.service sshd.service cloud-init-local.service
+
+
+## Conclusion
+sshd.service is DISABLED (no enable symlink; the baseline role worked), but /usr/lib/systemd/system/cloud-init.service
+has Wants=sshd.service (and sshd-keygen.service). systemd starts every unit a started unit Wants, enabled or not,
+so cloud-init started sshd at 11:26:14 on this boot. 'Disabled' only removes the boot symlink; it does not stop
+other units pulling the service in. Fix: 'systemctl mask sshd' (and sshd.socket) at the end of the image build:
+a masked unit cannot be started by anything. Side note: cloud-init.log in the image still holds the Packer
+build server's boot (2026-12-08 09:48); a 'cloud-init clean' at the end of the build would reset it.

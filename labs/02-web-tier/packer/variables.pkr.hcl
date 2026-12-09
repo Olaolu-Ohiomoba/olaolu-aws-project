@@ -25,6 +25,12 @@ variable "source_ami_parameter" {
   description = "AWS public SSM parameter holding the latest Amazon Linux 2023 Arm image ID."
 }
 
+variable "health_fault" {
+  type        = bool
+  default     = false
+  description = "Phase 5 rollback drill only: build a BROKEN image (/health returns 500), named olaolu-broken-web-*."
+}
+
 variable "app_version" {
   type        = string
   default     = ""

@@ -16,6 +16,12 @@ variable "endpoint_az" {
   description = "The one Availability Zone that holds the Session Manager interface endpoints (ADR-003)."
 }
 
+variable "image_name_pattern" {
+  type        = string
+  default     = "olaolu-web-*" # newest good image; the drill's broken image is olaolu-broken-web-*
+  description = "Name pattern of the golden image to run (the newest match is used). Phase 5 sets it to roll out a specific image."
+}
+
 variable "app_port" {
   type        = number
   default     = 8080 # the port the Phase 2 app listens on

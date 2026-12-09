@@ -80,11 +80,17 @@
     enabled: true
   when: baseline_apply_runtime | bool
 
-# Admin access is through Session Manager, so new servers boot with SSH off.
-# Only "enabled: false": the running SSH server is left alone, because Packer
-# may still be connected through it while the image is built.
-- name: Disable the SSH server at boot
+# Admin access is through Session Manager, so new servers must not run SSH.
+# "Disabled" was not enough: on AL2023, cloud-init.service has
+# Wants=sshd.service and started sshd on every boot (Phase 5, p5-04). A MASKED
+# unit cannot be started by anything. Masking does not stop the running server,
+# so Packer's connection survives the build.
+- name: Mask the SSH server and its socket (nothing may start them)
   ansible.builtin.systemd_service:
-    name: sshd
+    name: "{{ item }}"
     enabled: false
+    masked: true
+  loop:
+    - sshd.service
+    - sshd.socket
   when: baseline_apply_runtime | bool

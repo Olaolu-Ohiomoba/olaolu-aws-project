@@ -1,0 +1,38 @@
+# p5-11 BROKEN image build for the rollback drill (2026-12-09)
+# packer build -var health_fault=true . : same image, app health switch ON (/health returns 500). Named olaolu-broken-web-*,
+# so the web tier's default lookup (olaolu-web-*) can never pick it. Delete at the end of Phase 5.
+
+## Build log excerpts (13:22:06-13:30:20 UTC)
+107:==> lab2-web.amazon-ebs.web: TASK [baseline : Mask the SSH server and its socket (nothing may start them)] ***
+108:==> lab2-web.amazon-ebs.web: changed: [default] => (item=sshd.service)
+109:==> lab2-web.amazon-ebs.web: changed: [default] => (item=sshd.socket)
+145:==> lab2-web.amazon-ebs.web: == webapp service
+148:==> lab2-web.amazon-ebs.web: == /health (expect 500)
+149:==> lab2-web.amazon-ebs.web: 500
+150:==> lab2-web.amazon-ebs.web: == auditd
+153:==> lab2-web.amazon-ebs.web: == sshd and sshd.socket (expect masked)
+154:==> lab2-web.amazon-ebs.web: sshd.service masked
+155:==> lab2-web.amazon-ebs.web: sshd.socket masked
+156:==> lab2-web.amazon-ebs.web: == kernel settings
+160:==> lab2-web.amazon-ebs.web: == IMDSv2 (token required)
+162:==> lab2-web.amazon-ebs.web: == IMDSv1 refused (expect 401)
+163:==> lab2-web.amazon-ebs.web: 401
+171:==> lab2-web.amazon-ebs.web: AMI: ami-070e136b3c5fdb3bb
+208:Build 'lab2-web.amazon-ebs.web' finished after 7 minutes 41 seconds.
+212:==> Builds finished. The artifacts of successful builds are:
+
+## Images now (owned by this account)
+ami-00f122019a3ba09ed	olaolu-web-20261209-130959	available	false
+ami-070e136b3c5fdb3bb	olaolu-broken-web-20261209-132208	available	true
+ami-00f162b0a8db24ba1	olaolu-web-20261208-094830	available	None
+
+## What Terraform's default lookup picks (olaolu-web-*, newest)
+ami-00f122019a3ba09ed	olaolu-web-20261209-130959
+
+## Cleanup check (13:30Z)
+instances (not terminated): 0
+packer security groups: 0
+packer key pairs: 0
+packer instance profiles: 0
+EBS volumes: 0
+Elastic IPs: 0

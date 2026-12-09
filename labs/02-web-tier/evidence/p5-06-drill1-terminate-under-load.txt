@@ -1,0 +1,79 @@
+# p5-06 Drill 1: terminate a server under load (2026-12-09)
+# k6 10 VUs, 15 s ramp, 4 min 30 s hold, from Olu's laptop. Server i-0c16bae87c599af1c (2a) terminated with
+# 'aws ec2 terminate-instances' at 11:37:12 UTC (an unplanned failure: no deregistration first). Lab measurement.
+
+## k6 result
+    ✗ 'rate>0.99' rate=98.34%
+    ✓ 'p(95)<500' p(95)=55.6ms
+    ✗ 'rate<0.01' rate=1.65%
+    checks_succeeded...: 98.34% 9888 out of 10054
+    ✗ status 200
+      ↳  98% — ✓ 4944 / ✗ 83
+    ✗ is the Lab 2 page
+      ↳  98% — ✓ 4944 / ✗ 83
+    http_req_duration..............: avg=70.07ms  p(50)=42.2ms   p(95)=55.6ms   p(99)=69.46ms  max=5s   
+    http_req_failed................: 1.65%  83 out of 5027
+    http_reqs......................: 5027   15.699419/s
+time="2026-12-09T05:41:32-06:00" level=error msg="thresholds on metrics 'checks, http_req_failed' have been crossed"
+k6 exit=99
+
+## Failures by type
+83 failed between 11:37:14 and 11:37:37 UTC
+  60 x status 502 (k6 error_code 1502): 502 Bad Gateway from the load balancer
+  23 x status 0 (k6 error_code 1050): no response within 5 s (request timeout)
+
+## Target health changes (poll every 5 s, UTC)
+11:36:12 i-069d481f65c31d3ce:healthy i-0c16bae87c599af1c:healthy 
+11:37:31 i-069d481f65c31d3ce:healthy 
+11:38:01 i-069d481f65c31d3ce:healthy i-0ca356162dc93b8d1:initial 
+11:38:24 i-069d481f65c31d3ce:healthy i-0ca356162dc93b8d1:unhealthy 
+11:38:51 i-069d481f65c31d3ce:healthy i-0ca356162dc93b8d1:healthy 
+
+## Auto Scaling activities
+2026-12-09T11:37:57.877000+00:00	2026-12-09T11:39:02+00:00	Successful	At 2026-12-09T11:37:56Z an instance was launched in response to an unhealthy instance needing to be replaced.
+2026-12-09T11:37:56.269000+00:00	2026-12-09T11:38:28+00:00	Successful	At 2026-12-09T11:37:56Z an instance was taken out of service in response to an EC2 health check indicating it has been terminated or stopped.
+None
+
+## Requests per server per 10 s
+window(UTC) | failed | i-069d481f65c31d3ce us-east-2b | i-0c16bae87c599af1c us-east-2a | i-0ca356162dc93b8d1 us-east-2a
+11:36:10   |      0 |    22 |    23 |     0
+11:36:20   |      0 |    79 |    79 |     0
+11:36:30   |      0 |    71 |    71 |     0
+11:36:40   |      0 |    92 |    90 |     0
+11:36:50   |      0 |    93 |    95 |     0
+11:37:00   |      0 |    90 |    90 |     0
+11:37:10   |     55 |    75 |    20 |     0
+11:37:20   |     15 |    23 |     0 |     0
+11:37:30   |     13 |   102 |     0 |     0
+11:37:40   |      0 |   140 |     0 |     0
+11:37:50   |      0 |   187 |     0 |     0
+11:38:00   |      0 |   179 |     0 |     0
+11:38:10   |      0 |   170 |     0 |     0
+11:38:20   |      0 |   158 |     0 |     0
+11:38:30   |      0 |   179 |     0 |     0
+11:38:40   |      0 |   176 |     0 |    12
+11:38:50   |      0 |    70 |     0 |    70
+11:39:00   |      0 |    90 |     0 |    91
+11:39:10   |      0 |    94 |     0 |    95
+11:39:20   |      0 |    71 |     0 |    70
+11:39:30   |      0 |    89 |     0 |    90
+11:39:40   |      0 |    91 |     0 |    90
+11:39:50   |      0 |    91 |     0 |    90
+11:40:00   |      0 |    74 |     0 |    74
+11:40:10   |      0 |    90 |     0 |    90
+11:40:20   |      0 |    90 |     0 |    91
+11:40:30   |      0 |    70 |     0 |    70
+11:40:40   |      0 |    94 |     0 |    95
+11:40:50   |      0 |    90 |     0 |    90
+11:41:00   |      0 |    91 |     0 |    90
+11:41:10   |      0 |    72 |     0 |    71
+11:41:20   |      0 |    46 |     0 |    45
+11:41:30   |      0 |     1 |     0 |     2
+
+## Timeline
+11:37:12 terminate-instances (2a server)
+11:37:14-11:37:37 83 failed requests (60 x 502, 23 x 5 s timeout): the load balancer kept sending to the dying server until health checks failed
+11:37:31 dying target no longer listed; 2b server takes all traffic (~2x its usual rate)
+11:37:56 Auto Scaling sees the EC2 health check (terminated) and launches a replacement (i-0ca356162dc93b8d1, 2a)
+11:38:51 replacement healthy (by 11:38:40 already serving): about 1 min 39 s from termination to two healthy servers
+Error rate over the 5-minute test: 1.65% (threshold 1%): FAILED. p95 latency unaffected (55.6 ms).

@@ -35,7 +35,7 @@ data "aws_ami" "web" {
 
   filter {
     name   = "name"
-    values = ["olaolu-web-*"]
+    values = [var.image_name_pattern]
   }
   filter {
     name   = "tag:Lab"

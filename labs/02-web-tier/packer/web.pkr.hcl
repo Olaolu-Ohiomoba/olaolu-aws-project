@@ -10,6 +10,10 @@ locals {
   build_id    = formatdate("YYYYMMDD-hhmmss", timestamp())
   app_version = var.app_version != "" ? var.app_version : local.build_id
 
+  # The broken image (Phase 5 rollback drill) gets a different name, so the web
+  # tier's default image lookup (olaolu-web-*) can never pick it by accident.
+  image_name = var.health_fault ? "olaolu-broken-web-${local.build_id}" : "olaolu-web-${local.build_id}"
+
   common_tags = {
     Project     = "olaolu-aws-project"
     Environment = "dev"
@@ -80,10 +84,10 @@ source "amazon-ebs" "web" {
 
   # The image. The account encrypts EBS by default (Lab 1), so the snapshot
   # is encrypted without setting encrypt_boot here.
-  ami_name        = "olaolu-web-${local.build_id}"
+  ami_name        = local.image_name
   ami_description = "Lab 2 web server: AL2023 arm64 + OS updates + Ansible baseline and webapp (${local.app_version})"
-  tags            = merge(local.common_tags, { Name = "olaolu-web-${local.build_id}", SourceAMI = "{{ .SourceAMI }}", AppVersion = local.app_version })
-  snapshot_tags   = merge(local.common_tags, { Name = "olaolu-web-${local.build_id}" })
+  tags            = merge(local.common_tags, { Name = local.image_name, SourceAMI = "{{ .SourceAMI }}", AppVersion = local.app_version, HealthFault = var.health_fault ? "true" : "false" })
+  snapshot_tags   = merge(local.common_tags, { Name = local.image_name })
   run_tags        = merge(local.common_tags, { Name = "olaolu-dev-packer-build" })
 }
 
@@ -105,28 +109,32 @@ build {
     playbook_file   = "${path.root}/../ansible/playbook.yml"
     galaxy_file     = "${path.root}/../ansible/requirements.yml"
     user            = "ec2-user"
-    extra_arguments = ["--extra-vars", "webapp_version=${local.app_version}"]
+    extra_arguments = ["--extra-vars", "webapp_version=${local.app_version} webapp_health_fault=${var.health_fault}"]
   }
 
   # 3. Verify on the real OS what the container test could not prove.
+  # Each check ends in "|| exit 1": under set -e, a failing "test ... && echo"
+  # does NOT stop the script, so it could pass silently (found in Phase 5).
   provisioner "shell" {
     inline = [
       "set -euo pipefail",
       "echo '== webapp service'; systemctl is-enabled webapp; systemctl is-active webapp",
-      "echo '== /health'; curl -fsS http://127.0.0.1:8080/health; echo",
+      "echo '== /health (expect ${var.health_fault ? 500 : 200})'; code=$(curl -s -o /dev/null -w '%%{http_code}' http://127.0.0.1:8080/health); echo $code; [ \"$code\" = ${var.health_fault ? 500 : 200} ] || exit 1",
       "echo '== auditd'; systemctl is-enabled auditd; systemctl is-active auditd",
-      "echo '== sshd at boot (expect disabled)'; test \"$(systemctl is-enabled sshd)\" = disabled && echo disabled",
+      "echo '== sshd and sshd.socket (expect masked)'; for u in sshd.service sshd.socket; do s=$(systemctl is-enabled $u || true); echo \"$u $s\"; [ \"$s\" = masked ] || exit 1; done",
       "echo '== kernel settings'; sysctl net.ipv4.ip_forward net.ipv4.tcp_syncookies kernel.randomize_va_space",
       "echo '== IMDSv2 (token required)'; TOKEN=$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60'); curl -fsS -H \"X-aws-ec2-metadata-token: $TOKEN\" http://169.254.169.254/latest/meta-data/instance-type; echo",
       "echo '== IMDSv1 refused (expect 401)'; curl -s -o /dev/null -w '%%{http_code}\\n' http://169.254.169.254/latest/meta-data/instance-type",
     ]
   }
 
-  # 4. Leave nothing build-specific in the image: Packer's temporary login key.
+  # 4. Leave nothing build-specific in the image: Packer's temporary login key
+  # and cloud-init's record of the build server's boot (Phase 5, p5-04).
   provisioner "shell" {
     inline = [
       "rm -f /home/ec2-user/.ssh/authorized_keys",
       "sudo rm -f /root/.ssh/authorized_keys",
+      "sudo cloud-init clean --logs",
     ]
   }
 

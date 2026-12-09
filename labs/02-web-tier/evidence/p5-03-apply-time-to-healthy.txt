@@ -1,0 +1,42 @@
+# p5-03 Session A apply and time to healthy (2026-12-09)
+
+## terraform plan -out=tfplan: 23 to add
+## terraform apply tfplan (11:23:10-11:25:48 UTC)
+aws_iam_role.web: Creation complete after 0s 
+aws_iam_role_policy.web_ssm_agent: Creation complete after 0s 
+aws_lb_target_group.web: Creation complete after 1s 
+aws_security_group.endpoints: Creation complete after 1s 
+aws_security_group.app: Creation complete after 1s 
+aws_security_group.alb: Creation complete after 1s 
+aws_vpc_security_group_egress_rule.app_to_endpoints: Creation complete after 0s 
+aws_vpc_security_group_ingress_rule.endpoints_from_app: Creation complete after 0s 
+aws_vpc_security_group_ingress_rule.alb_http_in: Creation complete after 0s 
+aws_vpc_security_group_egress_rule.alb_to_app: Creation complete after 1s 
+aws_vpc_security_group_ingress_rule.app_from_alb: Creation complete after 1s 
+aws_vpc_endpoint.s3: Creation complete after 6s 
+aws_iam_instance_profile.web: Creation complete after 6s 
+aws_vpc_security_group_egress_rule.app_to_s3: Creation complete after 0s 
+aws_launch_template.web: Creation complete after 6s 
+aws_vpc_endpoint.ssm["ssmmessages"]: Creation complete after 34s 
+aws_vpc_endpoint.ssm["ssm"]: Creation complete after 35s 
+aws_vpc_endpoint.ssm["ec2messages"]: Creation complete after 35s 
+aws_lb.web: Creation complete after 2m21s 
+aws_lb_listener.http: Creation complete after 1s 
+aws_cloudwatch_metric_alarm.unhealthy_targets: Creation complete after 1s 
+aws_autoscaling_group.web: Creation complete after 9s 
+aws_autoscaling_policy.cpu_target: Creation complete after 1s 
+Apply complete! Resources: 23 added, 0 changed, 0 destroyed.
+
+## Instances (launch time, detailed monitoring)
+i-0c16bae87c599af1c	us-east-2a	2026-12-09T11:25:43+00:00	enabled
+i-069d481f65c31d3ce	us-east-2b	2026-12-09T11:25:42+00:00	enabled
+
+## Target health changes (poll every 5 s, UTC)
+11:25:50 i-069d481f65c31d3ce:initial i-0c16bae87c599af1c:initial 
+11:26:12 i-069d481f65c31d3ce:unhealthy i-0c16bae87c599af1c:unhealthy 
+11:26:41 i-069d481f65c31d3ce:healthy i-0c16bae87c599af1c:healthy 
+
+## Result
+Launch 11:25:42-43 -> both healthy by 11:26:41 (between 11:26:36 and 11:26:41): about 55-60 s (5 s poll resolution).
+Targets were briefly UNHEALTHY at boot (seen 11:26:12, ~29 s after launch): the first 2 health checks (15 s apart) ran before the app was up.
+Auto Scaling service-linked role already existed: no launch failure this time.
