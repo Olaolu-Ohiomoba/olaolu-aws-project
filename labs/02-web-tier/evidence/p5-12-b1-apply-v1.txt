@@ -1,0 +1,18 @@
+# p5-12 Session B, B1: web tier on image v1 (2026-12-09)
+# terraform plan -out=tfplan -var 'image_name_pattern=olaolu-web-20261208-*' -> apply tfplan. Lab measurement.
+
+      + datapoints_to_alarm                   = 3
+      + evaluation_periods                    = 3
+      + image_id               = "ami-00f162b0a8db24ba1"
+Plan: 23 to add, 0 to change, 0 to destroy.
+apply 21:29:26-21:32:10 UTC:
+Apply complete! Resources: 23 added, 0 changed, 0 destroyed.
+
+## Servers (launched 21:32:03 UTC)
+i-0d0c82d9e47e6c63a	ami-00f162b0a8db24ba1	us-east-2a	2026-12-09T21:32:03+00:00
+i-0b24e9acf03727ad7	ami-00f162b0a8db24ba1	us-east-2b	2026-12-09T21:32:03+00:00
+both targets healthy by 21:32:30 UTC (~27 s after launch)
+
+## Rollback alarm olaolu-dev-web-unhealthy-targets
+OK	3	3	0.0	GreaterThanThreshold
+INSUFFICIENT_DATA -> OK at 21:33:00 UTC (a refresh can now start)

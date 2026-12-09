@@ -1,0 +1,17 @@
+# p5-02 PR #26 checks and plan comments (GitHub public API, read-only, 2026-12-09T11:19Z)
+
+PR #26  Lab 2 Phase 5: load tests and failure drills | open | head 26dd175 | clean
+
+## Check runs on 26dd175
+plan (prod) | success
+plan (dev) | success
+plan (lab2-dev) | success
+gitleaks | success
+fmt-validate | success
+checkov | success
+trust-test | success
+
+## Plan comments (result; 12-digit numbers found)
+Terraform plan: `lab2-dev` (changes to apply) => Plan: 23 to add, 0 to change, 0 to destroy. | 12-digit: 0
+Terraform plan: `dev` (no changes) => No changes. Your infrastructure matches the configuration. | 12-digit: 0
+Terraform plan: `prod` (no changes) => No changes. Your infrastructure matches the configuration. | 12-digit: 0

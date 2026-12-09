@@ -1,0 +1,61 @@
+# p5-14 Session B, B3: sshd fix verified on the v2 servers (2026-12-09)
+# Read-only Run Command (AWS-RunShellScript), 21:47:52 UTC, on both servers launched by the B2 refresh from image v2
+# (ami-00f122019a3ba09ed). Before: Phase 4/5 session A servers (v1) had sshd LISTENING on :22 although disabled,
+# because cloud-init.service Wants=sshd.service (p4-10, p5-04). Fix: sshd.service + sshd.socket masked in the image.
+# Note: the last check ('cloud-init boot records') used a grep pattern that matched no line on this cloud-init
+# version, so it printed nothing; the first-line timestamp (after this server's boot) is the proof instead.
+
+################ i-00e663b65c7795534
+Success	== host i-00e663b65c7795534 booted 2026-12-09 21:36:31 (UTC)
+== is-enabled
+masked
+masked
+== is-active sshd
+inactive
+inactive
+== listening TCP sockets
+0.0.0.0:8080
+== anything on port 22?
+nothing on port 22
+== who wants sshd.service
+sshd.service
+  cloud-init.service
+  multi-user.target
+  graphical.target
+== cloud-init.log first line and line count
+2026-12-09 21:36:43,474 - util.py[DEBUG]: Cloud-init v. 22.2
+948
+== build-server boots recorded in cloud-init.log (expect 0)
+0
+== cloud-init boot records
+	
+################ i-03bc1602db5643e11
+Success	== host i-03bc1602db5643e11 booted 2026-12-09 21:36:31 (UTC)
+== is-enabled
+masked
+masked
+== is-active sshd
+inactive
+inactive
+== listening TCP sockets
+0.0.0.0:8080
+== anything on port 22?
+nothing on port 22
+== who wants sshd.service
+sshd.service
+  cloud-init.service
+  multi-user.target
+  graphical.target
+== cloud-init.log first line and line count
+2026-12-09 21:36:46,522 - util.py[DEBUG]: Cloud-init v. 22.2
+948
+== build-server boots recorded in cloud-init.log (expect 0)
+0
+== cloud-init boot records
+	
+
+## Result
+- sshd.service and sshd.socket: masked, inactive, on both servers
+- only TCP listener: 0.0.0.0:8080 (the app); nothing on port 22
+- cloud-init.service still Wants=sshd.service, but a masked unit cannot be started: the fix works without editing cloud-init
+- cloud-init.log starts at 21:36:43/46 UTC, 12-15 s after THIS server's boot (21:36:31), 948 lines; no build-server (13:1x) boot recorded: 'cloud-init clean --logs' worked

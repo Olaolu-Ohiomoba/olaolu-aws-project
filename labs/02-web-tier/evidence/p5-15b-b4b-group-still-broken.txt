@@ -1,0 +1,121 @@
+# p5-15b Session B, B4b: proof that the rollback left the GROUP on the broken version (2026-12-09)
+# After B4's RollbackSuccessful, both servers ran launch template v2 but the Auto Scaling group pointed at version 3
+# (broken image). Test: k6 10 VUs, 15 s ramp, 7 min 30 s hold from ~22:05:10 UTC; terminate v2 server
+# i-00e663b65c7795534 (2a) at 22:06:22 UTC. Lab measurement.
+
+## k6 result
+    ✗ 'rate>0.99' rate=98.84%
+    ✓ 'p(95)<500' p(95)=45.96ms
+    ✗ 'rate<0.01' rate=1.15%
+    ✗ status 200
+      ↳  98% — ✓ 8199 / ✗ 96
+    ✗ is the Lab 2 page
+      ↳  98% — ✓ 8199 / ✗ 96
+    http_req_duration..............: avg=60.53ms  p(50)=41.71ms p(95)=45.96ms  p(99)=61.93ms  max=5s      
+    http_req_failed................: 1.15%  96 out of 8295
+    http_reqs......................: 8295   17.278931/s
+k6 exit=99
+failures: 96 between 22:06:25 and 22:06:54 UTC (65 x 502, 31 x 5 s timeout): the unplanned loss itself, as in drill 1
+
+## Replacement servers launched by self-healing (UTC)
+2026-12-09T22:12:19.187000+00:00	Successful	Launching a new EC2 instance: i-05d12481681174e92
+2026-12-09T22:12:17.574000+00:00	Successful	Terminating EC2 instance: i-0c7a323c334400f73
+2026-12-09T22:10:20.487000+00:00	Successful	Launching a new EC2 instance: i-0c7a323c334400f73
+2026-12-09T22:10:18.895000+00:00	Successful	Terminating EC2 instance: i-05e4aee1a2963328e
+2026-12-09T22:08:21.757000+00:00	Successful	Launching a new EC2 instance: i-05e4aee1a2963328e
+2026-12-09T22:08:20.165000+00:00	Successful	Terminating EC2 instance: i-00e663b65c7795534
+2026-12-09T21:57:02.275000+00:00	Successful	Terminating EC2 instance: i-006e621651d9f01ad
+None
+
+i-05e4aee1a2963328e	ami-070e136b3c5fdb3bb	2026-12-09T22:08:21+00:00	terminated
+i-0c7a323c334400f73	ami-070e136b3c5fdb3bb	2026-12-09T22:10:20+00:00	terminated
+i-05d12481681174e92	ami-070e136b3c5fdb3bb	2026-12-09T22:12:18+00:00	running
+(ami-070e136b3c5fdb3bb = the BROKEN image)
+
+## Target health changes (poll every 5 s, UTC)
+22:05:17 i-00e663b65c7795534:healthy i-03bc1602db5643e11:healthy 
+22:06:55 i-03bc1602db5643e11:healthy 
+22:08:27 i-03bc1602db5643e11:healthy i-05e4aee1a2963328e:initial 
+22:08:48 i-03bc1602db5643e11:healthy i-05e4aee1a2963328e:unhealthy 
+22:10:25 i-03bc1602db5643e11:healthy i-05e4aee1a2963328e:draining i-0c7a323c334400f73:initial 
+22:10:45 i-03bc1602db5643e11:healthy i-05e4aee1a2963328e:draining i-0c7a323c334400f73:unhealthy 
+22:10:52 i-03bc1602db5643e11:healthy i-0c7a323c334400f73:unhealthy 
+22:12:22 i-03bc1602db5643e11:healthy i-0c7a323c334400f73:draining 
+22:12:29 i-03bc1602db5643e11:healthy i-05d12481681174e92:initial i-0c7a323c334400f73:draining 
+22:12:43 i-03bc1602db5643e11:healthy i-05d12481681174e92:unhealthy i-0c7a323c334400f73:draining 
+22:12:50 i-03bc1602db5643e11:healthy i-05d12481681174e92:unhealthy 
+
+## Requests per server per 10 s
+window(UTC) | failed | i-00e663b65c7795534 us-east-2a | i-03bc1602db5643e11 us-east-2b
+22:05:10   |      0 |     4 |     5
+22:05:20   |      0 |    53 |    52
+22:05:30   |      0 |    91 |    90
+22:05:40   |      0 |    91 |    91
+22:05:50   |      0 |    94 |    94
+22:06:00   |      0 |    91 |    90
+22:06:10   |      0 |    92 |    95
+22:06:20   |     45 |    47 |    90
+22:06:30   |     30 |     0 |    39
+22:06:40   |     16 |     0 |    13
+22:06:50   |      5 |     0 |   166
+22:07:00   |      0 |     0 |   183
+22:07:10   |      0 |     0 |   186
+22:07:20   |      0 |     0 |   182
+22:07:30   |      0 |     0 |   184
+22:07:40   |      0 |     0 |   186
+22:07:50   |      0 |     0 |   183
+22:08:00   |      0 |     0 |   181
+22:08:10   |      0 |     0 |   188
+22:08:20   |      0 |     0 |   182
+22:08:30   |      0 |     0 |   188
+22:08:40   |      0 |     0 |   181
+22:08:50   |      0 |     0 |   184
+22:09:00   |      0 |     0 |   186
+22:09:10   |      0 |     0 |   181
+22:09:20   |      0 |     0 |   187
+22:09:30   |      0 |     0 |   182
+22:09:40   |      0 |     0 |   187
+22:09:50   |      0 |     0 |   183
+22:10:00   |      0 |     0 |   185
+22:10:10   |      0 |     0 |   182
+22:10:20   |      0 |     0 |   185
+22:10:30   |      0 |     0 |   185
+22:10:40   |      0 |     0 |   182
+22:10:50   |      0 |     0 |   186
+22:11:00   |      0 |     0 |   183
+22:11:10   |      0 |     0 |   187
+22:11:20   |      0 |     0 |   182
+22:11:30   |      0 |     0 |   183
+22:11:40   |      0 |     0 |   185
+22:11:50   |      0 |     0 |   185
+22:12:00   |      0 |     0 |   183
+22:12:10   |      0 |     0 |   185
+22:12:20   |      0 |     0 |   184
+22:12:30   |      0 |     0 |   186
+22:12:40   |      0 |     0 |   180
+22:12:50   |      0 |     0 |   187
+22:13:00   |      0 |     0 |   148
+22:13:10   |      0 |     0 |    34
+
+## Group now
+{
+    "GroupVersion": "3",
+    "Instances": [
+        [
+            "i-03bc1602db5643e11",
+            "2",
+            "InService"
+        ],
+        [
+            "i-05d12481681174e92",
+            "3",
+            "InService"
+        ]
+    ]
+}
+
+## Result
+PROVEN: every self-healing replacement (22:08:21, 22:10:20, 22:12:19) launched from version 3 = broken image, went
+UNHEALTHY and was replaced ~2 min later by another broken one. From 22:06:55 the site ran on ONE server (2b) at ~2x load.
+An automatic rollback restores servers, not the group's configuration when Terraform changed it before the refresh.
+Fix: revert the change in code and apply (next step).

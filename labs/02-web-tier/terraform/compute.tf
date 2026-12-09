@@ -16,6 +16,13 @@ resource "aws_launch_template" "web" {
     arn = aws_iam_instance_profile.web.arn
   }
 
+  # Detailed monitoring: EC2 metrics every 1 minute instead of 5, so the
+  # target-tracking policy reacts within minutes (AWS recommends 1-minute
+  # metrics for target tracking). Small hourly charge; see README cost section.
+  monitoring {
+    enabled = true
+  }
+
   # Private subnet, no public IP, app security group only. No key pair:
   # admin access is Session Manager (AC-17).
   network_interfaces {
@@ -64,9 +71,36 @@ resource "aws_autoscaling_group" "web" {
   health_check_type         = "ELB"
   health_check_grace_period = 60
 
+  # A new server counts towards scaling and refresh decisions only after 60 s.
+  default_instance_warmup = 60
+
   launch_template {
     id      = aws_launch_template.web.id
-    version = aws_launch_template.web.latest_version
+    version = aws_launch_template.web.latest_version # a number: rollback can't use $Latest
+  }
+
+  # Phase 5: a new launch template version (e.g. a new image) rolls out
+  # gradually. 100/200 = start the new server first, then stop an old one, so
+  # capacity never drops below 2. If the unhealthy-targets alarm fires, the
+  # refresh fails and AWS rolls back to the previous version (without the
+  # alarm it would retry broken servers for an hour first).
+  instance_refresh {
+    strategy = "Rolling"
+    preferences {
+      min_healthy_percentage = 100
+      max_healthy_percentage = 200
+      instance_warmup        = 60
+      auto_rollback          = true
+      alarm_specification {
+        alarms = [aws_cloudwatch_metric_alarm.unhealthy_targets.alarm_name]
+      }
+    }
+  }
+
+  # The scaling policy owns the server count once running; without this a
+  # later apply would reset it to desired_capacity in the middle of a load test.
+  lifecycle {
+    ignore_changes = [desired_capacity]
   }
 
   tag {

@@ -1,0 +1,44 @@
+# p5-10 Golden image v2 build (Packer) and cleanup check (2026-12-09)
+# Changes vs v1: sshd.service + sshd.socket MASKED (cause p5-04), checks end in '|| exit 1', cloud-init clean --logs.
+# First attempt 13:09:19 failed at parse (Packer HCL has no tostring(); syntax-only validate missed it); nothing created.
+
+## Build log excerpts (13:09:58-13:19:13 UTC)
+107:==> lab2-web.amazon-ebs.web: TASK [baseline : Mask the SSH server and its socket (nothing may start them)] ***
+108:==> lab2-web.amazon-ebs.web: changed: [default] => (item=sshd.service)
+109:==> lab2-web.amazon-ebs.web: changed: [default] => (item=sshd.socket)
+145:==> lab2-web.amazon-ebs.web: == webapp service
+146:==> lab2-web.amazon-ebs.web: enabled
+147:==> lab2-web.amazon-ebs.web: active
+148:==> lab2-web.amazon-ebs.web: == /health (expect 200)
+149:==> lab2-web.amazon-ebs.web: 200
+150:==> lab2-web.amazon-ebs.web: == auditd
+151:==> lab2-web.amazon-ebs.web: enabled
+152:==> lab2-web.amazon-ebs.web: active
+153:==> lab2-web.amazon-ebs.web: == sshd and sshd.socket (expect masked)
+154:==> lab2-web.amazon-ebs.web: sshd.service masked
+155:==> lab2-web.amazon-ebs.web: sshd.socket masked
+156:==> lab2-web.amazon-ebs.web: == kernel settings
+160:==> lab2-web.amazon-ebs.web: == IMDSv2 (token required)
+162:==> lab2-web.amazon-ebs.web: == IMDSv1 refused (expect 401)
+163:==> lab2-web.amazon-ebs.web: 401
+171:==> lab2-web.amazon-ebs.web: AMI: ami-00f122019a3ba09ed
+198:==> lab2-web.amazon-ebs.web: Terminating the source AWS instance...
+199:==> lab2-web.amazon-ebs.web: Cleaning up any extra volumes...
+203:==> lab2-web.amazon-ebs.web: Deleting temporary role...
+204:==> lab2-web.amazon-ebs.web: Deleting temporary instance profile...
+205:==> lab2-web.amazon-ebs.web: Deleting temporary security group...
+206:==> lab2-web.amazon-ebs.web: Deleting temporary keypair...
+208:Build 'lab2-web.amazon-ebs.web' finished after 8 minutes 38 seconds.
+212:==> Builds finished. The artifacts of successful builds are:
+
+## Images now (owned by this account)
+ami-00f122019a3ba09ed	olaolu-web-20261209-130959	available	2026-12-09T13:14:18.000Z	false
+ami-00f162b0a8db24ba1	olaolu-web-20261208-094830	available	2026-12-08T09:53:12.000Z	None
+
+## Cleanup check (13:19Z)
+instances (not terminated): 0
+packer security groups: 0
+packer key pairs: 0
+packer instance profiles: 0
+EBS volumes: 0
+Elastic IPs: 0

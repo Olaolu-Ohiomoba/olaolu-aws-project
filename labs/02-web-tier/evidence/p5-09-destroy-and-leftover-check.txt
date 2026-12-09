@@ -1,0 +1,28 @@
+# p5-09 Session A destroy and leftover check (2026-12-09)
+
+## terraform plan -destroy -out=destroy.tfplan
+Plan: 0 to add, 0 to change, 23 to destroy.
+## terraform apply destroy.tfplan (12:43:37-12:46:36 UTC)
+Apply complete! Resources: 0 added, 0 changed, 23 destroyed.
+
+## Leftover check (read-only, 12:55Z)
+terraform state (managed resources): 0
+load balancers: 0
+target groups: 0
+auto scaling groups: 0
+scaling policies: 0
+launch templates: 0
+vpc endpoints: 0
+instances (not terminated): 0
+EBS volumes: 0
+Elastic IPs: 0
+network interfaces in dev VPC: 0
+olaolu-dev-web* security groups: 0
+CloudWatch alarms (all): 0
+IAM role olaolu-dev-web-instance: not found
+instance profile: not found
+
+## Kept on purpose
+ami-00f162b0a8db24ba1	olaolu-web-20261208-094830	available
+snap-0404fb421c5f9576b	8	completed
+AWSServiceRoleForAutoScaling (AWS-managed, free)

@@ -1,0 +1,196 @@
+# p5-15 Session B, B4: broken release under load -> automatic rollback (2026-12-09)
+# k6 10 VUs, 15 s ramp, 11 min 30 s hold from ~21:50:20 UTC. terraform plan -out=tfplan -var 'image_name_pattern=olaolu-broken-web-*'
+# -> apply 21:51:31-21:51:45 UTC (launch template v3 = broken image, /health 500). Rollback alarm: UnHealthyHostCount > 0 in 3 of 3
+# one-minute periods. Lab measurement.
+
+## Plan
+  # aws_autoscaling_group.web will be updated in-place
+  # aws_launch_template.web will be updated in-place
+      ~ image_id                             = "ami-00f122019a3ba09ed" -> "ami-070e136b3c5fdb3bb"
+Plan: 0 to add, 2 to change, 0 to destroy.
+Apply complete! Resources: 0 added, 2 changed, 0 destroyed.
+
+## k6 result
+    ✓ 'rate>0.99' rate=100.00%
+    ✓ 'p(95)<500' p(95)=46.42ms
+    ✓ 'rate<0.01' rate=0.00%
+    ✓ status 200
+    ✓ is the Lab 2 page
+    http_req_duration..............: avg=42.4ms   p(50)=41.67ms  p(95)=46.42ms  p(99)=61.25ms  max=157.05ms
+    http_req_failed................: 0.00%  0 out of 12992
+    http_reqs......................: 12992  18.032034/s
+k6 exit=0
+
+## Refresh status and alarm (UTC, logged every 10 s)
+21:51:58 alarm=OK refresh=InProgress	0	None
+21:52:11 alarm=OK refresh=InProgress	25	Waiting for instances to warm up before continuing. For example: i-0c5e2513a8e15c90a is warming up.
+21:53:10 alarm=OK refresh=InProgress	25	Waiting for remaining instances to be available. For example: i-0c5e2513a8e15c90a has insufficient data to evaluate its health with Elastic Load Balancing.
+21:54:22 alarm=OK refresh=InProgress	25	Waiting for remaining instances to be available. For example: i-0c5e2513a8e15c90a is unhealthy. Resolve issues with failed health checks to continue.
+21:54:34 alarm=OK refresh=InProgress	25	Waiting for instances to warm up before continuing. For example: i-02acb4d5cb22192ad is warming up.
+21:55:34 alarm=OK refresh=InProgress	25	Waiting for remaining instances to be available. For example: i-0dce1cc2bbe4458e8 requires a healthy response from the health checks configured on the Auto Scaling group.
+21:56:23 alarm=OK refresh=InProgress	25	Waiting for remaining instances to be available. For example: i-0dce1cc2bbe4458e8 is unhealthy. Resolve issues with failed health checks to continue.
+21:56:35 alarm=OK refresh=InProgress	25	Waiting for instances to warm up before continuing. For example: i-006e621651d9f01ad is warming up.
+21:57:11 alarm=ALARM refresh=RollbackInProgress	25	Rollback triggered due to the following failure: Refresh failed because the following CloudWatch alarms went to ALARM state: olaolu-dev-web-unhealthy-targets
+21:57:23 alarm=ALARM refresh=RollbackInProgress	25	Waiting for instances to warm up before continuing. For example: i-006e621651d9f01ad is warming up.
+21:57:35 alarm=ALARM refresh=RollbackInProgress	0	Waiting for remaining instances to be available. For example: i-0dce1cc2bbe4458e8 is unhealthy. Resolve issues with failed health checks to continue.
+21:57:47 alarm=ALARM refresh=RollbackInProgress	0	Waiting for remaining instances to be available. For example: i-02acb4d5cb22192ad requires a healthy response from the health checks configured on the Auto Scaling group.
+21:58:12 alarm=ALARM refresh=RollbackInProgress	0	Waiting for a health check interval to pass before continuing.
+21:58:24 alarm=ALARM refresh=RollbackSuccessful	0	None
+
+{
+    "Start": "2026-12-09T21:51:52+00:00",
+    "End": "2026-12-09T21:58:23+00:00",
+    "Status": "RollbackSuccessful",
+    "Rollback": {
+        "RollbackReason": "Rollback triggered due to the following failure: Refresh failed because the following CloudWatch alarms went to ALARM state: olaolu-dev-web-unhealthy-targets",
+        "RollbackStartTime": "2026-12-09T21:57:13.132000+00:00",
+        "PercentageCompleteOnRollback": 25,
+        "InstancesToUpdateOnRollback": 2
+    }
+}
+
+## UnHealthyHostCount, Maximum per minute
+21:50 0.0
+21:51 0.0
+21:52 2.0
+21:53 2.0
+21:54 2.0
+21:55 2.0
+21:56 2.0
+21:57 0.0
+21:58 0.0
+21:59 0.0
+## Alarm history (UTC): OK -> ALARM 21:57:00; ALARM -> OK 22:00:00
+
+## Target health changes (poll every 5 s, UTC)
+21:50:26 i-00e663b65c7795534:healthy i-03bc1602db5643e11:healthy 
+21:52:03 i-00e663b65c7795534:healthy i-03bc1602db5643e11:healthy i-0c5e2513a8e15c90a:initial i-0dce1cc2bbe4458e8:initial 
+21:52:24 i-00e663b65c7795534:healthy i-03bc1602db5643e11:healthy i-0c5e2513a8e15c90a:unhealthy i-0dce1cc2bbe4458e8:unhealthy 
+21:54:15 i-00e663b65c7795534:healthy i-03bc1602db5643e11:healthy i-0c5e2513a8e15c90a:draining i-0dce1cc2bbe4458e8:unhealthy 
+21:54:22 i-00e663b65c7795534:healthy i-02acb4d5cb22192ad:initial i-03bc1602db5643e11:healthy i-0c5e2513a8e15c90a:draining i-0dce1cc2bbe4458e8:unhealthy 
+21:54:36 i-00e663b65c7795534:healthy i-02acb4d5cb22192ad:unhealthy i-03bc1602db5643e11:healthy i-0c5e2513a8e15c90a:draining i-0dce1cc2bbe4458e8:unhealthy 
+21:54:43 i-00e663b65c7795534:healthy i-02acb4d5cb22192ad:unhealthy i-03bc1602db5643e11:healthy i-0dce1cc2bbe4458e8:unhealthy 
+21:56:21 i-00e663b65c7795534:healthy i-02acb4d5cb22192ad:unhealthy i-03bc1602db5643e11:healthy i-0dce1cc2bbe4458e8:draining 
+21:56:28 i-006e621651d9f01ad:initial i-00e663b65c7795534:healthy i-02acb4d5cb22192ad:unhealthy i-03bc1602db5643e11:healthy i-0dce1cc2bbe4458e8:draining 
+21:56:49 i-006e621651d9f01ad:unhealthy i-00e663b65c7795534:healthy i-02acb4d5cb22192ad:unhealthy i-03bc1602db5643e11:healthy i-0dce1cc2bbe4458e8:draining 
+21:56:56 i-006e621651d9f01ad:unhealthy i-00e663b65c7795534:healthy i-02acb4d5cb22192ad:unhealthy i-03bc1602db5643e11:healthy 
+21:57:03 i-006e621651d9f01ad:draining i-00e663b65c7795534:healthy i-02acb4d5cb22192ad:draining i-03bc1602db5643e11:healthy 
+21:57:38 i-00e663b65c7795534:healthy i-03bc1602db5643e11:healthy 
+
+## Auto Scaling activities
+2026-12-09T21:57:02.275000+00:00	Successful	Terminating EC2 instance: i-006e621651d9f01ad
+2026-12-09T21:57:02.212000+00:00	Successful	Terminating EC2 instance: i-02acb4d5cb22192ad
+2026-12-09T21:56:22.890000+00:00	Successful	Launching a new EC2 instance: i-006e621651d9f01ad
+2026-12-09T21:56:21.395000+00:00	Successful	Terminating EC2 instance: i-0dce1cc2bbe4458e8
+2026-12-09T21:54:13.359000+00:00	Successful	Launching a new EC2 instance: i-02acb4d5cb22192ad
+2026-12-09T21:54:11.907000+00:00	Successful	Terminating EC2 instance: i-0c5e2513a8e15c90a
+2026-12-09T21:51:53.914000+00:00	Successful	Launching a new EC2 instance: i-0dce1cc2bbe4458e8
+2026-12-09T21:51:53.886000+00:00	Successful	Launching a new EC2 instance: i-0c5e2513a8e15c90a
+None
+
+## Requests per server per 10 s (only the two v2 servers ever served)
+window(UTC) | failed | i-00e663b65c7795534 us-east-2a | i-03bc1602db5643e11 us-east-2b
+21:50:20   |      0 |     8 |     6
+21:50:30   |      0 |    55 |    56
+21:50:40   |      0 |    90 |    90
+21:50:50   |      0 |    93 |    93
+21:51:00   |      0 |    93 |    91
+21:51:10   |      0 |    90 |    92
+21:51:20   |      0 |    93 |    93
+21:51:30   |      0 |    91 |    92
+21:51:40   |      0 |    92 |    92
+21:51:50   |      0 |    94 |    92
+21:52:00   |      0 |    90 |    90
+21:52:10   |      0 |    93 |    94
+21:52:20   |      0 |    91 |    92
+21:52:30   |      0 |    94 |    92
+21:52:40   |      0 |    92 |    92
+21:52:50   |      0 |    90 |    91
+21:53:00   |      0 |    93 |    93
+21:53:10   |      0 |    91 |    92
+21:53:20   |      0 |    94 |    92
+21:53:30   |      0 |    92 |    92
+21:53:40   |      0 |    90 |    91
+21:53:50   |      0 |    93 |    94
+21:54:00   |      0 |    92 |    91
+21:54:10   |      0 |    92 |    92
+21:54:20   |      0 |    92 |    92
+21:54:30   |      0 |    91 |    92
+21:54:40   |      0 |    93 |    93
+21:54:50   |      0 |    92 |    91
+21:55:00   |      0 |    94 |    93
+21:55:10   |      0 |    90 |    90
+21:55:20   |      0 |    92 |    93
+21:55:30   |      0 |    92 |    93
+21:55:40   |      0 |    92 |    90
+21:55:50   |      0 |    94 |    94
+21:56:00   |      0 |    90 |    90
+21:56:10   |      0 |    92 |    94
+21:56:20   |      0 |    92 |    92
+21:56:30   |      0 |    93 |    92
+21:56:40   |      0 |    93 |    92
+21:56:50   |      0 |    91 |    93
+21:57:00   |      0 |    91 |    91
+21:57:10   |      0 |    92 |    92
+21:57:20   |      0 |    93 |    92
+21:57:30   |      0 |    91 |    90
+21:57:40   |      0 |    93 |    94
+21:57:50   |      0 |    91 |    92
+21:58:00   |      0 |    93 |    92
+21:58:10   |      0 |    93 |    92
+21:58:20   |      0 |    92 |    92
+21:58:30   |      0 |    91 |    92
+21:58:40   |      0 |    91 |    92
+21:58:50   |      0 |    94 |    93
+21:59:00   |      0 |    91 |    90
+21:59:10   |      0 |    92 |    93
+21:59:20   |      0 |    92 |    92
+21:59:30   |      0 |    91 |    92
+21:59:40   |      0 |    94 |    93
+21:59:50   |      0 |    90 |    90
+22:00:00   |      0 |    92 |    91
+22:00:10   |      0 |    93 |    94
+22:00:20   |      0 |    90 |    91
+22:00:30   |      0 |    95 |    94
+22:00:40   |      0 |    90 |    90
+22:00:50   |      0 |    92 |    91
+22:01:00   |      0 |    93 |    94
+22:01:10   |      0 |    90 |    91
+22:01:20   |      0 |    93 |    93
+22:01:30   |      0 |    92 |    91
+22:01:40   |      0 |    91 |    91
+22:01:50   |      0 |    94 |    94
+22:02:00   |      0 |    90 |    90
+22:02:10   |      0 |    74 |    72
+22:02:20   |      0 |    14 |    15
+
+## After the rollback: servers vs the GROUP's launch template version
+{
+    "GroupLaunchTemplateVersion": "3",
+    "Instances": [
+        [
+            "i-00e663b65c7795534",
+            "2",
+            "Healthy"
+        ],
+        [
+            "i-03bc1602db5643e11",
+            "2",
+            "Healthy"
+        ]
+    ]
+}
+3	True	ami-070e136b3c5fdb3bb
+2	False	ami-00f122019a3ba09ed
+1	False	ami-00f162b0a8db24ba1
+(v1 ami-00f162b0a8db24ba1, v2 ami-00f122019a3ba09ed, BROKEN ami-070e136b3c5fdb3bb)
+
+## Timeline
+21:51:52 refresh starts; 21:51:53 two broken servers launch; 21:52:24 both UNHEALTHY (/health 500); never receive traffic
+21:54:11 / 21:56:21 Auto Scaling replaces unhealthy broken servers (ELB health check) with... more broken servers
+21:57:00 alarm OK -> ALARM (unhealthy targets in 21:52, 21:53 ... periods; 3 of 3 met); 21:57:13 rollback starts
+21:57:02-21:57:38 broken servers terminated; 21:58:23 RollbackSuccessful (~6 min 31 s after the refresh started)
+Users: 0 failed of 12992, p95 46.4 ms: the two v2 servers served everything; the load balancer never routed to a broken server.
+FINDING: the rollback restored the SERVERS (both on launch template v2) but the GROUP still points at version 3 (broken),
+because Terraform updated the group to v3 BEFORE starting the refresh. Any new server (self-healing, scale-out) would launch broken
+until the code is reverted and applied. Proven or not: see p5-15b if run.
