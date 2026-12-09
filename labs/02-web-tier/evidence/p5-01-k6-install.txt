@@ -1,0 +1,4 @@
+# p5-01 k6 install: checksum, location, version (2026-12-09, Olu's terminal)
+k6-v2.4.0-linux-amd64.tar.gz: OK
+/home/olaol/.local/bin/k6
+k6 v2.4.0 (commit/dd9395906d, go1.26.11, linux/amd64)
