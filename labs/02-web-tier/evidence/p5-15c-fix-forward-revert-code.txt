@@ -1,0 +1,44 @@
+# p5-15c Session B: fix forward by reverting the code (2026-12-09)
+# terraform plan -out=tfplan (default image_name_pattern = v2): image_id ami-070e136b3c5fdb3bb (broken) -> ami-00f122019a3ba09ed (v2).
+# Rollback alarm was in ALARM (broken self-healing replacements kept it there). Lab measurement.
+
+      ~ image_id                             = "ami-070e136b3c5fdb3bb" -> "ami-00f122019a3ba09ed"
+Plan: 0 to add, 2 to change, 0 to destroy.
+
+## terraform apply tfplan, 22:16:29-22:16:43 UTC (exit 1)
+Error: starting Auto Scaling Group (olaolu-dev-web) instance refresh: operation error Auto Scaling: StartInstanceRefresh, https response error StatusCode: 400, RequestID: <redacted>, api error ValidationError: A CloudWatch monitor is in alarm. The instance refresh cannot start.
+-> launch template v4 (v2 image) and the group's version WERE updated; only the refresh was refused (alarm in ALARM).
+
+## Recovery by self-healing (target health, UTC)
+22:16:31 i-03bc1602db5643e11:healthy i-0eeead691e1ef5c1f:unhealthy 
+22:17:54 i-03bc1602db5643e11:healthy i-0eeead691e1ef5c1f:draining 
+22:18:02 i-03bc1602db5643e11:healthy i-0b34a9f71ee02b9cf:initial i-0eeead691e1ef5c1f:draining 
+22:18:22 i-03bc1602db5643e11:healthy i-0b34a9f71ee02b9cf:unhealthy i-0eeead691e1ef5c1f:draining 
+22:18:29 i-03bc1602db5643e11:healthy i-0b34a9f71ee02b9cf:unhealthy 
+22:18:50 i-03bc1602db5643e11:healthy i-0b34a9f71ee02b9cf:healthy 
+22:17:53 broken server replaced; 22:17:54 new server launched from version 4 (v2); healthy 22:18:50; alarm ALARM -> OK 22:20:06
+
+{
+    "GroupVersion": "4",
+    "Instances": [
+        [
+            "i-03bc1602db5643e11",
+            "2",
+            "us-east-2b",
+            "Healthy"
+        ],
+        [
+            "i-0b34a9f71ee02b9cf",
+            "4",
+            "us-east-2a",
+            "Healthy"
+        ]
+    ]
+}
+
+## terraform plan -detailed-exitcode afterwards
+No changes. Your infrastructure matches the configuration.
+
+## Result
+Group back on v2 (version 4); 2 healthy servers (2b on version 2, 2a on version 4, both v2 image); Terraform state matches.
+Lesson: the rollback alarm also blocks the fix-forward refresh; self-healing completed the fix within ~2.5 min.

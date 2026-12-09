@@ -1,0 +1,119 @@
+# p5-13 Session B, B2: release image v2 with an instance refresh, under load (2026-12-09)
+# k6 10 VUs, 15 s ramp, 9 min 30 s hold, from Olu's laptop, from ~21:34:53 UTC. terraform plan -out=tfplan (default
+# image_name_pattern = newest olaolu-web-* = v2) -> apply 21:35:58-21:36:14 UTC: new launch template version ->
+# instance refresh (Rolling, min 100% / max 200%, warm-up 60 s, auto rollback on alarm). Lab measurement.
+
+## Plan
+  # aws_autoscaling_group.web will be updated in-place
+  # aws_launch_template.web will be updated in-place
+      ~ image_id                             = "ami-00f162b0a8db24ba1" -> "ami-00f122019a3ba09ed"
+Plan: 0 to add, 2 to change, 0 to destroy.
+Apply complete! Resources: 0 added, 2 changed, 0 destroyed.
+
+## k6 result
+    ✓ 'rate>0.99' rate=100.00%
+    ✓ 'p(95)<500' p(95)=45.56ms
+    ✓ 'rate<0.01' rate=0.00%
+    ✓ status 200
+    ✓ is the Lab 2 page
+    http_req_duration..............: avg=41.61ms  p(50)=40.97ms  p(95)=45.56ms  p(99)=52.43ms  max=711.81ms
+    http_req_failed................: 0.00%  0 out of 10806
+    http_reqs......................: 10806  17.712961/s
+k6 exit=0
+
+## Instance refresh status (UTC, logged every 10 s)
+21:36:21 InProgress	0	None
+21:36:33 InProgress	25	Replacing 1 instances. For example: i-03bc1602db5643e11 is launching.
+21:36:44 InProgress	25	Waiting for instances to warm up before continuing. For example: i-00e663b65c7795534 is warming up.
+21:37:29 InProgress	25	Waiting for instances to warm up before continuing. For example: i-03bc1602db5643e11 is warming up.
+21:37:41 InProgress	25	Waiting for remaining instances to be available. For example: i-00e663b65c7795534 has insufficient data to evaluate its health with Elastic Load Balancing.
+21:38:26 InProgress	50	Waiting for remaining instances to be available. For example: i-00e663b65c7795534 has insufficient data to evaluate its health with Elastic Load Balancing.
+21:38:37 InProgress	100	Waiting for terminating instances before continuing. For example: i-0b24e9acf03727ad7 is terminating.
+21:39:45 Successful	100	None
+afe69351-b876-42e1-8016-7e331abdc9c1	2026-12-09T21:36:17+00:00	2026-12-09T21:39:38+00:00	Successful
+
+## Target health changes (poll every 5 s, UTC)
+21:34:53 i-0b24e9acf03727ad7:healthy i-0d0c82d9e47e6c63a:healthy 
+21:36:26 i-00e663b65c7795534:initial i-0b24e9acf03727ad7:healthy i-0d0c82d9e47e6c63a:healthy 
+21:36:33 i-00e663b65c7795534:initial i-03bc1602db5643e11:initial i-0b24e9acf03727ad7:healthy i-0d0c82d9e47e6c63a:healthy 
+21:36:47 i-00e663b65c7795534:unhealthy i-03bc1602db5643e11:unhealthy i-0b24e9acf03727ad7:healthy i-0d0c82d9e47e6c63a:healthy 
+21:37:15 i-00e663b65c7795534:healthy i-03bc1602db5643e11:unhealthy i-0b24e9acf03727ad7:healthy i-0d0c82d9e47e6c63a:healthy 
+21:37:22 i-00e663b65c7795534:healthy i-03bc1602db5643e11:healthy i-0b24e9acf03727ad7:healthy i-0d0c82d9e47e6c63a:healthy 
+21:38:22 i-00e663b65c7795534:healthy i-03bc1602db5643e11:healthy i-0b24e9acf03727ad7:draining i-0d0c82d9e47e6c63a:draining 
+21:38:50 i-00e663b65c7795534:healthy i-03bc1602db5643e11:healthy 
+
+## Requests per server per 10 s (v1: i-0b24..., i-0d0c...; v2: i-00e6..., i-03bc...)
+window(UTC) | failed | i-00e663b65c7795534 us-east-2a | i-03bc1602db5643e11 us-east-2b | i-0b24e9acf03727ad7 us-east-2b | i-0d0c82d9e47e6c63a us-east-2a
+21:34:50   |      0 |     0 |     0 |    14 |    12
+21:35:00   |      0 |     0 |     0 |    66 |    67
+21:35:10   |      0 |     0 |     0 |    93 |    93
+21:35:20   |      0 |     0 |     0 |    85 |    85
+21:35:30   |      0 |     0 |     0 |    94 |    95
+21:35:40   |      0 |     0 |     0 |    91 |    90
+21:35:50   |      0 |     0 |     0 |    89 |    90
+21:36:00   |      0 |     0 |     0 |    90 |    90
+21:36:10   |      0 |     0 |     0 |    91 |    91
+21:36:20   |      0 |     0 |     0 |    94 |    93
+21:36:30   |      0 |     0 |     0 |    85 |    86
+21:36:40   |      0 |     0 |     0 |    91 |    92
+21:36:50   |      0 |     0 |     0 |    94 |    93
+21:37:00   |      0 |     0 |     0 |    85 |    85
+21:37:10   |      0 |    33 |    10 |    71 |    71
+21:37:20   |      0 |    46 |    46 |    46 |    47
+21:37:30   |      0 |    42 |    43 |    42 |    43
+21:37:40   |      0 |    48 |    47 |    48 |    46
+21:37:50   |      0 |    45 |    45 |    45 |    46
+21:38:00   |      0 |    47 |    47 |    47 |    48
+21:38:10   |      0 |    43 |    45 |    41 |    42
+21:38:20   |      0 |    87 |    85 |     0 |    16
+21:38:30   |      0 |    90 |    91 |     0 |     0
+21:38:40   |      0 |    85 |    85 |     0 |     0
+21:38:50   |      0 |    95 |    94 |     0 |     0
+21:39:00   |      0 |    90 |    91 |     0 |     0
+21:39:10   |      0 |    86 |    86 |     0 |     0
+21:39:20   |      0 |    94 |    93 |     0 |     0
+21:39:30   |      0 |    91 |    91 |     0 |     0
+21:39:40   |      0 |    94 |    94 |     0 |     0
+21:39:50   |      0 |    84 |    86 |     0 |     0
+21:40:00   |      0 |    95 |    94 |     0 |     0
+21:40:10   |      0 |    90 |    91 |     0 |     0
+21:40:20   |      0 |    85 |    85 |     0 |     0
+21:40:30   |      0 |    95 |    95 |     0 |     0
+21:40:40   |      0 |    90 |    90 |     0 |     0
+21:40:50   |      0 |    90 |    89 |     0 |     0
+21:41:00   |      0 |    90 |    90 |     0 |     0
+21:41:10   |      0 |    95 |    95 |     0 |     0
+21:41:20   |      0 |    85 |    85 |     0 |     0
+21:41:30   |      0 |    90 |    90 |     0 |     0
+21:41:40   |      0 |    95 |    95 |     0 |     0
+21:41:50   |      0 |    90 |    90 |     0 |     0
+21:42:00   |      0 |    85 |    85 |     0 |     0
+21:42:10   |      0 |    95 |    95 |     0 |     0
+21:42:20   |      0 |    90 |    90 |     0 |     0
+21:42:30   |      0 |    89 |    89 |     0 |     0
+21:42:40   |      0 |    91 |    91 |     0 |     0
+21:42:50   |      0 |    90 |    90 |     0 |     0
+21:43:00   |      0 |    95 |    95 |     0 |     0
+21:43:10   |      0 |    90 |    90 |     0 |     0
+21:43:20   |      0 |    95 |    95 |     0 |     0
+21:43:30   |      0 |    90 |    90 |     0 |     0
+21:43:40   |      0 |    90 |    90 |     0 |     0
+21:43:50   |      0 |    94 |    96 |     0 |     0
+21:44:00   |      0 |    90 |    90 |     0 |     0
+21:44:10   |      0 |    96 |    94 |     0 |     0
+21:44:20   |      0 |    90 |    90 |     0 |     0
+21:44:30   |      0 |    94 |    96 |     0 |     0
+21:44:40   |      0 |    89 |    90 |     0 |     0
+21:44:50   |      0 |    54 |    53 |     0 |     0
+21:45:00   |      0 |     4 |     5 |     0 |     0
+
+## Servers after the refresh
+i-00e663b65c7795534	ami-00f122019a3ba09ed	us-east-2a
+i-03bc1602db5643e11	ami-00f122019a3ba09ed	us-east-2b
+
+## Timeline
+21:36:17 refresh starts; 21:36:26-33 two v2 servers launch FIRST (4 in service)
+21:37:22 both v2 healthy; traffic spread over 4 servers
+21:38:22 after the 60 s warm-up, both v1 servers deregistered and DRAINING (30 s); 21:38:50 gone
+21:39:38 refresh Successful: ~3 min 21 s for the whole release
+Result: 0 failed of 10806 (0.00%), p95 45.6 ms: zero-downtime release (lab measurement).

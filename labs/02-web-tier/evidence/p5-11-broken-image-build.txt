@@ -36,3 +36,12 @@ packer key pairs: 0
 packer instance profiles: 0
 EBS volumes: 0
 Elastic IPs: 0
+
+## Deletion after the drill (2026-12-09 22:46Z)
+aws ec2 deregister-image --image-id ami-070e136b3c5fdb3bb ; aws ec2 delete-snapshot --snapshot-id snap-0a4f3cc08678c23a4 (the image's own snapshot, read from its block-device mapping)
+Images now:
+ami-00f162b0a8db24ba1	olaolu-web-20261208-094830	available
+ami-00f122019a3ba09ed	olaolu-web-20261209-130959	available
+Snapshots now:
+snap-0c8d27481b5550ba5	8	completed
+snap-0404fb421c5f9576b	8	completed

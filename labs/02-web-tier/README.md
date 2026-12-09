@@ -1,6 +1,6 @@
 # Lab 2: Highly Available, Self-Healing Web Tier
 
-> **Status: in progress (started 2026-12-07).** Phases 1 (design), 2 (app and Ansible, tested locally) and 3 (golden image with Packer) complete; Phase 4 (web tier with Terraform) built and tested in a first session on 2026-12-08, docs in review. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
+> **Status: in progress (started 2026-12-07).** Phases 1 (design), 2 (app and Ansible, tested locally), 3 (golden image with Packer) and 4 (web tier with Terraform) complete; Phase 5 (load tests and failure drills) built and tested in two sessions on 2026-12-09, docs in review. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
@@ -64,7 +64,7 @@ flowchart TB
 ## 5. Prerequisites
 
 - Lab 1 complete: state bucket, dev network, CI roles and pipelines.
-- Workstation: Terraform 1.17.2, AWS CLI 2.42.6, **Packer 1.16.3** (HashiCorp apt repository), **Ansible core 2.21.7** (pipx). **Session Manager plugin 1.2.896.0** (AWS package, GPG signature verified; Phase 3). Planned: k6 (load testing).
+- Workstation: Terraform 1.17.2, AWS CLI 2.42.6, **Packer 1.16.3** (HashiCorp apt repository), **Ansible core 2.21.7** (pipx). **Session Manager plugin 1.2.896.0** (AWS package, GPG signature verified; Phase 3). **k6 v2.4.0** (load testing; release checksum verified; Phase 5, [p5-01](evidence/p5-01-k6-install.txt)).
 
 ## 6. Implementation
 
@@ -73,8 +73,8 @@ flowchart TB
 | 1 | Design and prerequisites: decisions, prices, tools, README skeleton, ADRs | Complete (2026-12-07) |
 | 2 | App and Ansible playbook, tested locally | Complete (2026-12-07) |
 | 3 | Golden image with Packer | Complete (2026-12-08) |
-| 4 | Web tier with Terraform; CI plan; first billable session | Built and tested (session 1, 2026-12-08); docs in review |
-| 5 | Load tests and failure drills | Planned |
+| 4 | Web tier with Terraform; CI plan; first billable session | Complete (2026-12-08) |
+| 5 | Load tests and failure drills | Built and tested (sessions A and B, 2026-12-09); docs in review |
 | 6 | CloudWatch agent (optional) | Planned |
 | 7 | Wrap-up: README, cleanup, controls, cost | Planned |
 
@@ -215,8 +215,70 @@ terraform/
 **Known gaps (accepted, documented):**
 
 - **Security-group drift blind spot.** Rules are separate resources (`aws_vpc_security_group_*_rule`), so a rule added by hand in the console is not detected by `terraform plan`. Accepted for the lab; Lab 1's default-SG fix (`ingress = []`) does not apply to this style. A periodic check or AWS Config rule would close it.
-- **sshd listens on port 22 on running servers.** The image has sshd *disabled at boot* (checked in the Phase 3 build), yet it was running after launch: something started it on first boot; the cause is not yet confirmed. It is not reachable (no rule allows port 22, no public IP, no key pair, no authorized keys), but it is a defence-in-depth gap. Next step: find the cause on a running server, then mask sshd at the end of the image build.
+- **sshd listens on port 22 on running servers.** The image has sshd *disabled at boot* (checked in the Phase 3 build), yet it was running after launch: something started it on first boot. It is not reachable (no rule allows port 22, no public IP, no key pair, no authorized keys), but it is a defence-in-depth gap. **Resolved in Phase 5:** cause found (`cloud-init.service` has `Wants=sshd.service`) and sshd masked in image v2.
 - **Interface endpoints in one AZ** (ADR-003): if us-east-2a fails, Session Manager stops working; the website keeps serving from 2b.
+
+### Phase 5: load tests and failure drills
+
+**Goal:** measure how the tier behaves under load and when things break: a server crashes, an Availability Zone is lost, load rises, a new image is released, and a **broken** image is released. Fix the sshd finding from Phase 4. Two billable sessions (A and B), each applied from the laptop and destroyed afterwards.
+
+```
+loadtest/
+├── web.js        # k6: 10 virtual users, ramp/hold/ramp; thresholds: errors < 1%, p95 < 500 ms, checks > 99%;
+│                 # counts which server answered each request (instance ID + AZ from the page)
+└── servers.py    # reads k6's JSON output: requests and failures per server per 10 s (UTC)
+terraform/
+├── scaling.tf    # target tracking: group average CPU 50%; rollback alarm: an unhealthy target in 3 of 3 one-minute periods
+└── compute.tf    # + detailed monitoring (1-minute metrics), warm-up 60 s, instance refresh: Rolling,
+                  #   min 100% / max 200% healthy, auto rollback on the alarm, launch template version pinned
+```
+
+**How a release works here:** a new image changes the launch template, which gets a new **numbered version**; Terraform points the group at it and starts an **instance refresh**. With min 100% / max 200%, AWS launches the new servers **first**, waits until they are healthy plus 60 s of warm-up, then deregisters, drains (30 s) and terminates the old ones. If the rollback alarm fires during the refresh, AWS rolls back on its own. `terraform apply` only **starts** the refresh; progress was followed with `describe-instance-refreshes`.
+
+| Part | What was done | Result |
+| --- | --- | --- |
+| 5-A | Design: drills, measurements, session plan, cost per session | Agreed before any code |
+| 5-B | k6 installed from the release archive, checksum verified | k6 v2.4.0 ([p5-01](evidence/p5-01-k6-install.txt)) |
+| 5-C | Terraform: scaling policy, rollback alarm, detailed monitoring, instance refresh with auto rollback (read from the AWS docs first: rollback needs a numbered launch template version, and an alarm already in ALARM or INSUFFICIENT_DATA blocks a refresh) | PR #26: 7/7 checks green ([p5-02](evidence/p5-02-pr26-checks-api.txt)) |
+| 5-D | Session A: time to healthy, sshd cause, baseline load, drills 1–3, destroy | Below ([p5-03](evidence/p5-03-apply-time-to-healthy.txt) to [p5-09](evidence/p5-09-destroy-and-leftover-check.txt)) |
+| 5-E | Fixes: sshd and its socket **masked** in the image; build checks that can actually fail; `cloud-init clean`; rollback alarm widened to 3 of 3 minutes; a `health_fault` build option for the drill image (named `olaolu-broken-web-*`, so the default lookup can never pick it); Terraform variable `image_name_pattern` | Image v2 `olaolu-web-20261209-130959` and the broken image built; 0 build resources left ([p5-10](evidence/p5-10-image-v2-build.txt), [p5-11](evidence/p5-11-broken-image-build.txt)) |
+| 5-F | Session B: start on v1, release v2 under load, verify the sshd fix, release the broken image under load, fix forward, destroy | Below ([p5-12](evidence/p5-12-b1-apply-v1.txt) to [p5-16](evidence/p5-16-destroy-and-leftover-check.txt)); the broken image and its snapshot were deleted afterwards |
+
+**sshd root cause (session A, read-only Run Command, [p5-04](evidence/p5-04-sshd-investigation.txt)):** `sshd.service` was disabled, but `/usr/lib/systemd/system/cloud-init.service` contains `Wants=sshd.service`, so cloud-init started sshd on every boot. *Disabled* only means "not started at boot by its own install links"; another unit can still pull it in. *Masked* means nothing can start it. Side finding: the image carried the build server's cloud-init log.
+
+**Session A (2026-12-09, 11:23–12:46 UTC; k6 from the laptop, 10 virtual users; lab measurements):**
+
+| Test | What was done | Requests (failed) | Result |
+| --- | --- | --- | --- |
+| Time to healthy | Fresh apply, target health logged every 5 s | – | 55–60 s from launch to healthy ([p5-03](evidence/p5-03-apply-time-to-healthy.txt)); 23–50 s for later launches |
+| Baseline | 2 servers, steady load | 2,579 (0) | p95 55 ms, about 15 requests/s, split 50/50 across 2a and 2b ([p5-05](evidence/p5-05-baseline-load.txt)) |
+| Drill 1: a server crashes | `terminate-instances` on the 2a server under load, without deregistering it first | 5,027 (**83 = 1.65%**) | Threshold **failed**: 60 × 502 and 23 × 5 s timeouts in the 23 s until the load balancer's health checks marked the server gone; the 2b server then carried all traffic with no slowdown. Auto Scaling replaced the server by itself: 2 healthy servers again **about 1 min 39 s** after the crash ([p5-06](evidence/p5-06-drill1-terminate-under-load.txt)) |
+| Drill 2: lose an Availability Zone (simulated) | Group changed to the 2b private subnet only, under load | 5,237 (**0**) | Auto Scaling launched a replacement in 2b **first**, then deregistered and drained the 2a server; back to 2 healthy servers in about 1 minute ([p5-07](evidence/p5-07-drill2-lose-an-az.txt)) |
+| Drill 3: scale-out | Synthetic CPU load (`yes > /dev/null` on both vCPUs, 8 minutes, through Run Command) plus k6 | 9,018 (**0**) | Group CPU about 99%; the policy raised the group from 2 to 4 servers **about 4 min 14 s** after the load started; new servers healthy in about 23 s; p95 65 ms ([p5-08](evidence/p5-08-drill3-scale-out.txt)) |
+| Destroy | `plan -destroy -out` (23), apply, leftover check | – | 0 left, including CloudWatch alarms and scaling policies ([p5-09](evidence/p5-09-destroy-and-leftover-check.txt)) |
+
+**Session B (2026-12-09, 21:29–22:30 UTC; lab measurements):**
+
+| Step | What was done | Requests (failed) | Result |
+| --- | --- | --- | --- |
+| B1 | Apply with image v1 pinned (`-var image_name_pattern=olaolu-web-20261208-*`) | – | 23 added; healthy in about 27 s; rollback alarm OK before any release ([p5-12](evidence/p5-12-b1-apply-v1.txt)) |
+| B2: release v2 | Apply with the default pattern (newest image = v2) under load | 10,806 (**0**) | Instance refresh **Successful** in about 3 min 21 s: 2 v2 servers launched first, v1 servers drained after the warm-up; p95 46 ms ([p5-13](evidence/p5-13-b2-release-v2.txt)) |
+| B3: sshd fix | Read-only Run Command on both v2 servers | – | `sshd.service` and `sshd.socket` **masked** and inactive; the only TCP listener is the app on 8080, **nothing on port 22**; cloud-init log starts at the server's own boot ([p5-14](evidence/p5-14-b3-sshd-fix-verified.txt)) |
+| B4: release a broken image | Apply with `-var image_name_pattern=olaolu-broken-web-*` (`/health` returns 500) under load | 12,992 (**0**) | The broken servers never became healthy, so they never received traffic; Auto Scaling replaced them twice with more broken servers; the alarm went to ALARM about 5 min after the release began and AWS **rolled back automatically**: `RollbackSuccessful` about 6 min 31 s after the refresh started ([p5-15](evidence/p5-15-b4-broken-release-rollback.txt)) |
+| B4b: after the rollback | One v2 server terminated under load | 8,295 (96 = 1.15%, from the crash itself, as in drill 1) | **Every self-healing replacement launched from the broken image** (3 in a row): the rollback restored the servers but the group still pointed at the broken launch template version. The site ran on one server ([p5-15b](evidence/p5-15b-b4b-group-still-broken.txt)) |
+| Fix forward | Reverted the code (default pattern) and applied | – | Launch template and group updated to v2, but AWS **refused the refresh**: the rollback alarm was still in ALARM. Self-healing replaced the broken server with a v2 server; healthy at 22:18:50, alarm OK at 22:20:06; `terraform plan`: No changes ([p5-15c](evidence/p5-15c-fix-forward-revert-code.txt)) |
+| B5 | Destroy and leftover check | – | 23 destroyed; 0 left ([p5-16](evidence/p5-16-destroy-and-leftover-check.txt)) |
+
+**What the drills show:**
+
+- **Planned removals are invisible to users; unplanned ones are not.** When Auto Scaling removes a server itself (AZ rebalance, instance refresh), it deregisters and drains first: 0 errors in every such test. A crash gives about 20–30 s of errors until the load balancer's health checks notice (15 s × 2, decision 4A-2). Faster checks, client retries or more servers would shrink that window; it is a trade-off, not a bug.
+- **Automatic rollback protects users, but it is not the end of the incident.** It restored the servers, not the group's configuration: Terraform had already moved the group to the broken version before starting the refresh, and the rollback kept it there. Until the code was reverted, every new server would have been broken. After any automatic rollback, revert the change in code at once, and expect the refresh to wait until the rollback alarm clears.
+
+**Known gaps and open questions:**
+
+- **AZ loss is simulated** by removing a subnet from the group; AWS doesn't let a customer fail a real AZ. The interface endpoints stay in 2a (ADR-003).
+- **CI cannot plan Lab 2 while it is running.** The plan role reads only what the lookups need (Phase 4-E), not the live web-tier resources, so a pull request opened during a session would fail its `plan (lab2-dev)` check. Sessions are short and no pull request was opened during one.
+- **Unexplained:** in drill 3, the group-average CPU stayed about 99% even after the two idle servers joined. It changed nothing (the group was already at its maximum), but the reading is not yet understood.
 
 ## 7. Testing and validation
 
@@ -233,11 +295,25 @@ terraform/
 | CI plan of Lab 2 with the plan role; permission test | 4 | 21 to add, no access errors; 11/11 rows ([p4-04](evidence/p4-04-lab2-plan-comment.png), [p4-06](evidence/p4-06-permission-test-table.png)) |
 | Session 1: health, both AZs, no SSH, IMDSv2, security-group chain, Session Manager | 4 | All passed; finding: sshd running (Phase 4 known gaps) ([p4-08](evidence/p4-08-alb-targets-both-azs.txt) to [p4-11](evidence/p4-11-ssm-session-inside-server.txt)) |
 
-*Planned:* k6 baseline against one instance, then the same test against the Auto Scaling group (p95 latency and error rate for both).
+| k6 baseline and drills 1–3 under load (session A) | 5 | Baseline and drills 2–3: 0 failed; drill 1 (crash): 1.65% failed, threshold failed as expected; self-healing in about 1 min 39 s ([p5-05](evidence/p5-05-baseline-load.txt) to [p5-08](evidence/p5-08-drill3-scale-out.txt)) |
+| Image build v2 and broken image: `/health` 200 or 500 as expected, sshd and its socket masked; full `packer validate` for both variants | 5 | Passed; 0 build resources left ([p5-10](evidence/p5-10-image-v2-build.txt), [p5-11](evidence/p5-11-broken-image-build.txt)) |
+| Release v2 and broken release under load (session B) | 5 | 0 failed in both; refresh Successful; broken release rolled back automatically ([p5-13](evidence/p5-13-b2-release-v2.txt), [p5-15](evidence/p5-15-b4-broken-release-rollback.txt)) |
+| sshd fix on running servers | 5 | Masked, inactive, nothing on port 22 ([p5-14](evidence/p5-14-b3-sshd-fix-verified.txt)) |
+
+Not done: a baseline against a single server without the load balancer (planned in Phase 1); the drills above measured the group directly.
 
 ## 8. Failure and recovery
 
-*Planned drills:* terminate an instance during a load test; remove one Availability Zone from the group; ship an image with a broken health endpoint so the instance refresh stops and rolls back; troubleshoot targets stuck unhealthy, an instance missing from Session Manager, and a scaling policy that never fires.
+Drills run in Phase 5 (details and evidence in the Phase 5 section):
+
+| Failure | Detected by | Recovery | Users saw (lab measurement) |
+| --- | --- | --- | --- |
+| A server crashes | Load balancer health checks (about 25 s), then the EC2 status in Auto Scaling | Replacement launched automatically; 2 healthy servers after about 1 min 39 s | 1.65% errors for about 23 s |
+| An Availability Zone becomes unusable (simulated) | Auto Scaling (subnet no longer in the group) | Replacement in the other AZ launched first, then the old server drained | 0 errors |
+| Load rises | Target tracking on average CPU (1-minute metrics) | 2 → 4 servers in about 4 min | 0 errors |
+| A broken image is released | `/health` fails, rollback alarm (3 of 3 minutes) | Instance refresh rolled back automatically in about 6.5 min; then the code was reverted | 0 errors during the release |
+
+Not drilled: an instance missing from Session Manager and a scaling policy that never fires.
 
 ### Problems hit during the build
 
@@ -252,11 +328,17 @@ terraform/
 | 4 | CI plan would fail on Lab 2 lookups (found before the first CI run) | `olaolu-gha-plan` only had Lab 1's read actions and state keys | Ran the plan locally, listed the API calls Terraform made from CloudTrail, added exactly the missing ones: `ec2:DescribeImages`, `ec2:GetInstanceUefiData` (the provider calls it with the image ID) in us-east-2, the Lab 2 state object and its lock file. CI plan then ran with no access errors |
 | 4 | First apply: `waiting for Auto Scaling Group capacity satisfied: ... Access denied when attempting to assume role ... AWSServiceRoleForAutoScaling` | This was the account's first Auto Scaling group, so AWS created the Auto Scaling service-linked role during the apply (22:10:20 UTC); the first launch attempts (22:10:25) ran before the new role had propagated through IAM (eventual consistency). Auto Scaling retried by itself and launched both servers at 22:11:30; Terraform had already marked the group *tainted* | Checked the scaling activities and target health first: both targets healthy. Only then `terraform untaint aws_autoscaling_group.web` (state only, nothing changed in AWS); re-plan: No changes ([p4-07](evidence/p4-07-apply-slr-race-and-recovery.txt)). Lesson: untaint only after proving the real resource is healthy; otherwise let Terraform replace it. Happens once per account |
 | 4 | A long command pasted into a Session Manager shell ran only partly | The terminal split the pasted line | Type or paste one short command at a time; the IMDSv2 token check is covered by the app itself, which reads its instance ID through IMDSv2 |
+| 5 | sshd was running on new servers although the image had it disabled | `cloud-init.service` has `Wants=sshd.service`; "disabled" does not stop another unit from starting a service | Mask `sshd.service` and `sshd.socket` in the image (masking does not stop the running sshd, so the build connection survives); verified on running v2 servers |
+| 5 | The Phase 3 build check for sshd could never have failed | It was written `test … && echo`: under `set -e`, a failing command before `&&` does not stop the script | Every build check now ends in `\|\| exit 1`. Lesson: make a test fail once on purpose before trusting it |
+| 5 | `packer build` failed in 3 s: `There is no function named "tostring"` | Packer's HCL has fewer functions than Terraform's; `packer validate -syntax-only` does not check function calls | Replaced with a conditional; the full `packer validate` (both variants) is now run before every build |
+| 5 | Evidence copy put 10 Lab 1 files into the Lab 2 evidence folder | The pattern `p5-*` also matched Lab 1's Phase 5 files, which use the same prefix | Removed before staging; Lab 2 evidence is now copied by exact file name |
+| 5 | k6 per-server table labelled local time as UTC | `servers.py` used the timestamp's own offset | Times converted to UTC before grouping |
+| 5 | After an automatic rollback, self-healing launched broken servers | Terraform moved the group to the new launch template version before starting the refresh; the rollback restored the servers but left the group on the broken version | Revert the change in code and apply. The refresh was refused while the alarm was in ALARM; self-healing then launched v2 servers from the corrected group |
 | 3 | Harmless warnings in the build log: Python 3.9 interpreter discovery, `sftp`/`scp` transfer fallback, a `cryptography` deprecation | Ansible defaults on AL2023 (system Python 3.9) and over the tunnel | No action; noted so they aren't mistaken for failures. Pinning `ansible_python_interpreter` is a possible later clean-up |
 
 ## 9. Security considerations
 
-Proven in session 1 (Phase 4): servers in private subnets with no public IP, no key pair and no rule for port 22; admin access only through Session Manager (IAM-controlled, logged in CloudTrail); IMDSv2 required; security groups chained by reference (internet → load balancer → servers → endpoints); encrypted volumes; an instance role limited to the SSM Agent's actions; CI can plan Lab 2 but never apply it. **Known limitations:** the load balancer serves plain HTTP, because a TLS certificate needs a domain this lab does not buy; sshd still starts on running servers (unreachable; cause under investigation, Phase 4 known gaps).
+Proven in session 1 (Phase 4): servers in private subnets with no public IP, no key pair and no rule for port 22; admin access only through Session Manager (IAM-controlled, logged in CloudTrail); IMDSv2 required; security groups chained by reference (internet → load balancer → servers → endpoints); encrypted volumes; an instance role limited to the SSM Agent's actions; CI can plan Lab 2 but never apply it. Phase 5 closed the sshd gap: sshd and its socket are masked in the image, and nothing listens on port 22 on running servers. **Known limitations:** the load balancer serves plain HTTP, because a TLS certificate needs a domain this lab does not buy; Session Manager depends on endpoints in one AZ (ADR-003).
 
 ## 10. Controls and compliance
 
@@ -266,20 +348,22 @@ Lab controls mapped to NIST SP 800-53 Rev. 5 and CIS (by title; item numbers pin
 | --- | --- | --- | --- |
 | 2.01 | One reviewed, versioned image for every server | CM-2 | 3 |
 | 2.02 | Hardened OS settings baked into the image | CM-6 | 2, 3 |
-| 2.03 | Only what the web server needs runs (no SSH server, unused modules blocked, sandboxed app); gap: sshd still started on running servers | CM-7 | 2, 3, 4 |
+| 2.03 | Only what the web server needs runs (SSH server masked, unused modules blocked, sandboxed app); Phase 4 sshd gap closed in Phase 5 | CM-7 | 2, 3, 4, 5 |
 | 2.04 | Audit daemon installed, enabled, running | AU-12 | 2, 3 |
 | 2.05 | OS patched in the image; servers replaced, not patched | SI-2 | 3 |
 | 2.06 | IMDSv2 required | AC-3 | 3, 4 |
 | 2.07 | Image snapshot and server volumes encrypted | SC-28 | 3, 4 |
 | 2.08 | No inbound port for remote access, even during builds | AC-17 | 3 |
 | 2.09 | Tools verified by signature before install | SI-7 | 3 |
-| 2.10 | Configuration tested locally, then re-checked on a real server | SA-11 | 2, 3 |
+| 2.10 | Configuration tested locally, then re-checked on a real server; build checks that can actually fail | SA-11 | 2, 3, 5 |
 | 2.11 | Servers unreachable from the internet; load balancer is the only way in | SC-7 | 4 |
 | 2.12 | Each tier accepts only the tier in front of it (security groups chained by reference) | SC-7(5) | 4 |
 | 2.13 | Admin access to running servers only through Session Manager | AC-17 | 4 |
 | 2.14 | Instance role and CI plan role limited to what they use | AC-6 | 4 |
-
-*Still planned (Phase 5):* CP-10 (self-healing: a terminated or unhealthy server is replaced automatically), proven by failure drills.
+| 2.15 | A failed server or a lost AZ is recovered without human action | CP-10 | 5 |
+| 2.16 | Recovery tested under load, measured and documented | CP-4 | 5 |
+| 2.17 | Releases are controlled; a bad release rolls back automatically | CM-3, CM-3(2) | 5 |
+| 2.18 | Capacity grows with load within set limits (looser fit) | SC-6 | 5 |
 
 ## 11. Cost by design
 
@@ -296,6 +380,7 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-07:
 
 **Costs deliberately avoided:** NAT gateway ($0.045 per hour plus $0.045 per GB); interface endpoints in a second AZ.
 **Hidden cost:** the AMI's snapshot ($0.05 per GB-month, about $0.40 per month) exists until the AMI is deregistered.
+**Phase 5 additions** (Price List API, us-east-2, 2026-12-09): detailed monitoring publishes about 7 metrics per server at $0.30 per metric-month (about $0.003 per hour per server); CloudWatch alarms are $0.10 per alarm-month (the rollback alarm plus the two the scaling policy creates), charged only while they exist. Drills briefly ran up to 4 servers, and every launched server bills at least 60 seconds.
 **Actual spend:** *recorded per session in [the cost log](../../docs/cost-log.md).*
 
 ## 12. Cleanup
@@ -305,6 +390,8 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-07:
 **Phase 3 build (2026-12-08):** Packer deleted its build server and every temporary resource; a read-only check found none left ([p3-04](evidence/p3-04-build-cleanup-and-ami.txt)). The AMI `olaolu-web-20261208-094830` and its snapshot are kept on purpose for Phase 4.
 
 **Phase 4 session 1 (2026-12-08):** `terraform plan -destroy -out` (21 to destroy), then apply; done in about 3 minutes (interface endpoints are the slowest). Check afterwards: state empty; 0 load balancers, target groups, Auto Scaling groups, launch templates, endpoints, instances, volumes, Elastic IPs, network interfaces in the dev VPC, `olaolu-dev-web*` security groups; IAM role and profile gone ([p4-12](evidence/p4-12-destroy-and-leftover-check.txt)). Kept: the AMI and snapshot (Phase 5) and the AWS-managed Auto Scaling service-linked role (free).
+
+**Phase 5 sessions A and B (2026-12-09):** the same destroy and check after each session; both found 0 left, now also checking CloudWatch alarms and scaling policies ([p5-09](evidence/p5-09-destroy-and-leftover-check.txt), [p5-16](evidence/p5-16-destroy-and-leftover-check.txt)). Packer removed its build resources after both image builds. The broken drill image and its snapshot were deleted the same day; images v1 and v2 are kept until Phase 7.
 
 ## 13. Results: before and after
 
