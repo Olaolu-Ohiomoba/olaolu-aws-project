@@ -103,3 +103,8 @@ window(UTC) | failed | i-069d481f65c31d3ce us-east-2b | i-06a53d94d04a5de7b us-e
 12:29 traffic spread over 4 servers; 0 failed requests throughout; p95 65 ms (55 ms at baseline)
 12:32 load stops by itself; scale-in not waited for (the session is destroyed next)
 Not explained yet: the group-average CPU stayed ~99% after the 2 idle servers joined; capacity was already at max (4).
+
+## Note added 2026-12-10 (Phase 7C)
+The "not explained" line above is now answered in p7-02-drill3-cpu-explained.txt: the group figure was built from
+the 2 original servers only (SampleCount 2) until 12:35; new servers are left out of the group's aggregated metric
+while warming up (AWS docs). The new servers' own CPU was ~0.6%. Original records above unchanged.
