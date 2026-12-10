@@ -1,13 +1,18 @@
 # Lab 2: Highly Available, Self-Healing Web Tier
 
-> **Status: in progress (started 2026-12-07).** Phases 1 (design), 2 (app and Ansible, tested locally), 3 (golden image with Packer) and 4 (web tier with Terraform) complete; Phase 5 (load tests and failure drills) built and tested in two sessions on 2026-12-09, docs in review. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
+> **Status: complete (2026-12-07 to 2026-12-10).** Built, tested in three billable sessions, and destroyed; nothing from this lab is left running or stored in AWS. Phase 6 (CloudWatch agent) was optional and is deferred to Lab 4 (observability).
 > Lab measurements only; not a production system.
 
 ## 1. Summary
 
 - **Problem:** a web application running on one hand-configured server goes down when that server fails, cannot absorb a traffic spike, and cannot be rebuilt identically.
-- **What this lab builds (planned):** a golden machine image (AMI) built by Packer and configured by Ansible; an Application Load Balancer in front of an Auto Scaling group of 2 to 4 servers across two Availability Zones; servers in private subnets with no SSH, no public IP and no NAT gateway, administered only through AWS Systems Manager Session Manager; load tests and failure drills that measure how the tier recovers.
-- **Results (lab measurements):** *to be filled in from tested results.*
+- **What this lab built:** a golden machine image (AMI) built by Packer and configured by Ansible; an Application Load Balancer in front of an Auto Scaling group of 2 to 4 servers across two Availability Zones; servers in private subnets with no SSH, no public IP and no NAT gateway, administered only through AWS Systems Manager Session Manager; load tests and failure drills that measure how the tier recovers.
+- **Results (lab measurements):**
+  - A crashed server was replaced with no human action in about **1 min 39 s**; users saw 1.65% errors for about 23 s.
+  - Losing an Availability Zone (simulated) and scaling from 2 to 4 servers under load: **0 failed requests**.
+  - A new image was released under load with **0 failed requests**; a deliberately **broken** image was stopped and **rolled back automatically**, also with 0 failed requests.
+  - A Phase 4 finding (sshd running although disabled) traced to its root cause and fixed in the image; **nothing listens on port 22**.
+  - About $0.11 per hour while running; no NAT gateway; nothing billable left after the lab. Section 13 has the before-and-after.
 
 ## 2. Why this lab: the problem and the evidence
 
@@ -24,7 +29,7 @@ Requirements:
 
 ## 3. Architecture
 
-*Planned design; updated as built.* The web tier reuses the Lab 1 **dev** network (VPC, two public and two private subnets across two Availability Zones). Nothing in Lab 1 is changed.
+*As built and tested (Phases 3 to 5).* The web tier reuses the Lab 1 **dev** network (VPC, two public and two private subnets across two Availability Zones). Nothing in Lab 1 is changed.
 
 ```mermaid
 flowchart TB
@@ -40,14 +45,18 @@ flowchart TB
         end
         s3gw[S3 gateway endpoint]
     end
+    cw["CloudWatch<br/>CPU target tracking (50%)<br/>rollback alarm (unhealthy targets)"]
 
     alb -->|health checks + traffic| asg
     asg --> vpce
     asg --> s3gw
     admin([Administrator]) -->|Session Manager| vpce
 
+    asg -.->|1-minute metrics| cw
+    cw -.->|scale 2 to 4; stop a bad release| asg
+
     packer[Packer + Ansible<br/>laptop] -.->|builds| ami[(Golden AMI)]
-    ami -.->|launch template| asg
+    ami -.->|launch template version<br/>instance refresh| asg
 ```
 
 ## 4. Design decisions
@@ -74,9 +83,9 @@ flowchart TB
 | 2 | App and Ansible playbook, tested locally | Complete (2026-12-07) |
 | 3 | Golden image with Packer | Complete (2026-12-08) |
 | 4 | Web tier with Terraform; CI plan; first billable session | Complete (2026-12-08) |
-| 5 | Load tests and failure drills | Built and tested (sessions A and B, 2026-12-09); docs in review |
-| 6 | CloudWatch agent (optional) | Planned |
-| 7 | Wrap-up: README, cleanup, controls, cost | Planned |
+| 5 | Load tests and failure drills | Complete (2026-12-09) |
+| 6 | CloudWatch agent (optional) | Deferred to Lab 4 (observability), where logs and metrics are the subject |
+| 7 | Wrap-up: cleanup, open question, runbook, CI checks, docs | Complete (2026-12-10) |
 
 ### Phase 1: design and prerequisites
 
@@ -278,7 +287,23 @@ terraform/
 
 - **AZ loss is simulated** by removing a subnet from the group; AWS doesn't let a customer fail a real AZ. The interface endpoints stay in 2a (ADR-003).
 - **CI cannot plan Lab 2 while it is running.** The plan role reads only what the lookups need (Phase 4-E), not the live web-tier resources, so a pull request opened during a session would fail its `plan (lab2-dev)` check. Sessions are short and no pull request was opened during one.
-- **Unexplained:** in drill 3, the group-average CPU stayed about 99% even after the two idle servers joined. It changed nothing (the group was already at its maximum), but the reading is not yet understood.
+- **Answered in Phase 7:** in drill 3, the group-average CPU stayed about 99% after the two idle servers joined because the group figure did not include them yet (Phase 7, part 7-C).
+
+### Phase 7: wrap-up
+
+**Goal:** leave nothing behind in AWS, answer the open question from Phase 5, write down how to handle a rollback, catch build mistakes before merge, and finish the documentation. One small AWS change (image deletion); no billable session.
+
+| Part | What was done | Result |
+| --- | --- | --- |
+| 7-A | Plan agreed; Phase 6 (CloudWatch agent) deferred to Lab 4 | Branch `lab2-phase7-wrapup` |
+| 7-B | Deregistered images v1 and v2 and deleted their snapshots; final leftover check | 0 in all 15 categories checked: images, snapshots, volumes, instances, load balancers, target groups, Auto Scaling groups, launch templates, alarms, scaling policies, endpoints, Elastic IPs, web-tier security groups, Packer security groups and key pairs ([p7-01](evidence/p7-01-lab2-final-leftover-check.txt)). Kept: the free Auto Scaling service-linked role |
+| 7-C | The drill 3 CPU question, answered from CloudWatch's stored data (1-minute data is kept 15 days; read-only queries) | Below ([p7-02](evidence/p7-02-drill3-cpu-explained.txt)); a dated note added to [p5-08](evidence/p5-08-drill3-scale-out.txt) |
+| 7-D | Runbook for the situation B4b proved: [after an automatic rollback](docs/runbooks/after-automatic-rollback.md) | What is true after `RollbackSuccessful`, what not to do, steps (revert in code, expect the refresh to be refused while the alarm is in ALARM), four checks |
+| 7-E | New CI job `lab2-checks` in the pull-request workflow: app tests, ansible-lint (production profile), `packer fmt` and full `packer validate` for both image variants; pinned tool versions; Packer download checked against a SHA-256 from HashiCorp's signed checksum file; no AWS credentials | All steps run locally first; full `packer validate` works without credentials and fails on the Phase 5 `tostring()` mistake; Checkov on the workflow 112 passed, 0 failed |
+
+**Drill 3 CPU question (7-C).** The group's CPU figure is an average over the servers that *count*, and new servers are left out until their warm-up ends (AWS: "Until its specified warmup time has expired, an instance is not counted toward the aggregated EC2 instance metrics of the Auto Scaling group"). The figure's `SampleCount` showed **2 servers** until 12:35 UTC, while the two new servers' own CPU was about 0.6%; a true four-server average would have been about 50%. Open: they counted from about 6.5 minutes after launch, longer than the 60 s warm-up predicts. Lesson: during a scale-out, check `SampleCount` or per-server CPU before reading the group average.
+
+**Why the CI job runs on every pull request:** a required check skipped by a path filter never reports, so pull requests that don't touch Lab 2 could never merge. It takes about a minute.
 
 ## 7. Testing and validation
 
@@ -294,11 +319,12 @@ terraform/
 | Plan role: validate-policy and policy simulator after adding Lab 2 reads | 4 | 0 findings; 18/18 as expected ([p4-01](evidence/p4-01-plan-role-lab2-before-apply.txt)) |
 | CI plan of Lab 2 with the plan role; permission test | 4 | 21 to add, no access errors; 11/11 rows ([p4-04](evidence/p4-04-lab2-plan-comment.png), [p4-06](evidence/p4-06-permission-test-table.png)) |
 | Session 1: health, both AZs, no SSH, IMDSv2, security-group chain, Session Manager | 4 | All passed; finding: sshd running (Phase 4 known gaps) ([p4-08](evidence/p4-08-alb-targets-both-azs.txt) to [p4-11](evidence/p4-11-ssm-session-inside-server.txt)) |
-
 | k6 baseline and drills 1–3 under load (session A) | 5 | Baseline and drills 2–3: 0 failed; drill 1 (crash): 1.65% failed, threshold failed as expected; self-healing in about 1 min 39 s ([p5-05](evidence/p5-05-baseline-load.txt) to [p5-08](evidence/p5-08-drill3-scale-out.txt)) |
 | Image build v2 and broken image: `/health` 200 or 500 as expected, sshd and its socket masked; full `packer validate` for both variants | 5 | Passed; 0 build resources left ([p5-10](evidence/p5-10-image-v2-build.txt), [p5-11](evidence/p5-11-broken-image-build.txt)) |
 | Release v2 and broken release under load (session B) | 5 | 0 failed in both; refresh Successful; broken release rolled back automatically ([p5-13](evidence/p5-13-b2-release-v2.txt), [p5-15](evidence/p5-15-b4-broken-release-rollback.txt)) |
 | sshd fix on running servers | 5 | Masked, inactive, nothing on port 22 ([p5-14](evidence/p5-14-b3-sshd-fix-verified.txt)) |
+| Final leftover check after deleting both images | 7 | 0 in all 15 categories ([p7-01](evidence/p7-01-lab2-final-leftover-check.txt)) |
+| `lab2-checks` CI job steps, run locally; full `packer validate` without AWS credentials, including a negative test (`tostring()` put back in a scratch copy) | 7 | All pass; the negative test fails with `There is no function named "tostring"` as intended |
 
 Not done: a baseline against a single server without the load balancer (planned in Phase 1); the drills above measured the group directly.
 
@@ -334,6 +360,7 @@ Not drilled: an instance missing from Session Manager and a scaling policy that 
 | 5 | Evidence copy put 10 Lab 1 files into the Lab 2 evidence folder | The pattern `p5-*` also matched Lab 1's Phase 5 files, which use the same prefix | Removed before staging; Lab 2 evidence is now copied by exact file name |
 | 5 | k6 per-server table labelled local time as UTC | `servers.py` used the timestamp's own offset | Times converted to UTC before grouping |
 | 5 | After an automatic rollback, self-healing launched broken servers | Terraform moved the group to the new launch template version before starting the refresh; the rollback restored the servers but left the group on the broken version | Revert the change in code and apply. The refresh was refused while the alarm was in ALARM; self-healing then launched v2 servers from the corrected group |
+| 7 | `gpg --verify` of Packer's checksum file: `Can't check signature: No public key` | The keyring from the HashiCorp apt setup holds the apt repository key, not the release-signing key | Imported HashiCorp's published key into a throwaway keyring and compared its fingerprint (`C874 011F … 72D7 468F`); the signature was made by its signing subkey: good. Lesson: a missing key is not a bad signature, but don't skip the check |
 | 3 | Harmless warnings in the build log: Python 3.9 interpreter discovery, `sftp`/`scp` transfer fallback, a `cryptography` deprecation | Ansible defaults on AL2023 (system Python 3.9) and over the tunnel | No action; noted so they aren't mistaken for failures. Pinning `ansible_python_interpreter` is a possible later clean-up |
 
 ## 9. Security considerations
@@ -355,7 +382,7 @@ Lab controls mapped to NIST SP 800-53 Rev. 5 and CIS (by title; item numbers pin
 | 2.07 | Image snapshot and server volumes encrypted | SC-28 | 3, 4 |
 | 2.08 | No inbound port for remote access, even during builds | AC-17 | 3 |
 | 2.09 | Tools verified by signature before install | SI-7 | 3 |
-| 2.10 | Configuration tested locally, then re-checked on a real server; build checks that can actually fail | SA-11 | 2, 3, 5 |
+| 2.10 | Configuration tested locally, then re-checked on a real server; build checks that can actually fail; the same checks on every pull request | SA-11 | 2, 3, 5, 7 |
 | 2.11 | Servers unreachable from the internet; load balancer is the only way in | SC-7 | 4 |
 | 2.12 | Each tier accepts only the tier in front of it (security groups chained by reference) | SC-7(5) | 4 |
 | 2.13 | Admin access to running servers only through Session Manager | AC-17 | 4 |
@@ -381,11 +408,11 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-07:
 **Costs deliberately avoided:** NAT gateway ($0.045 per hour plus $0.045 per GB); interface endpoints in a second AZ.
 **Hidden cost:** the AMI's snapshot ($0.05 per GB-month, about $0.40 per month) exists until the AMI is deregistered.
 **Phase 5 additions** (Price List API, us-east-2, 2026-12-09): detailed monitoring publishes about 7 metrics per server at $0.30 per metric-month (about $0.003 per hour per server); CloudWatch alarms are $0.10 per alarm-month (the rollback alarm plus the two the scaling policy creates), charged only while they exist. Drills briefly ran up to 4 servers, and every launched server bills at least 60 seconds.
-**Actual spend:** *recorded per session in [the cost log](../../docs/cost-log.md).*
+**Actual spend:** recorded per session in [the cost log](../../docs/cost-log.md): within the Free plan credit. Every session's resources were destroyed and checked; the last stored items (images v1 and v2, about $0.40 per month each) were deleted on 2026-12-10, so the lab costs nothing while idle.
 
 ## 12. Cleanup
 
-*Planned, every session:* `terraform destroy`, then confirm `terraform state list` is empty and the EC2 console shows no instances, volumes, load balancers or endpoints left. At the end of the lab: deregister the AMI and delete its snapshots.
+**Every session:** `terraform plan -destroy -out`, apply, then a read-only check that nothing is left (state, load balancers, groups, launch templates, endpoints, instances, volumes, IPs, security groups, alarms, scaling policies). **End of the lab:** deregister every image and delete its snapshot.
 
 **Phase 3 build (2026-12-08):** Packer deleted its build server and every temporary resource; a read-only check found none left ([p3-04](evidence/p3-04-build-cleanup-and-ami.txt)). The AMI `olaolu-web-20261208-094830` and its snapshot are kept on purpose for Phase 4.
 
@@ -393,14 +420,42 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-07:
 
 **Phase 5 sessions A and B (2026-12-09):** the same destroy and check after each session; both found 0 left, now also checking CloudWatch alarms and scaling policies ([p5-09](evidence/p5-09-destroy-and-leftover-check.txt), [p5-16](evidence/p5-16-destroy-and-leftover-check.txt)). Packer removed its build resources after both image builds. The broken drill image and its snapshot were deleted the same day; images v1 and v2 are kept until Phase 7.
 
+**Phase 7 (2026-12-10):** images v1 and v2 deregistered and both snapshots deleted; final check found 0 left in all 15 categories ([p7-01](evidence/p7-01-lab2-final-leftover-check.txt)). Nothing from Lab 2 remains in AWS except the free Auto Scaling service-linked role, which AWS manages.
+
 ## 13. Results: before and after
 
-*To be filled in.*
+| | Before: one hand-configured server | After: this lab (lab measurements) |
+| --- | --- | --- |
+| A server fails | Site down until someone notices and rebuilds it | Replaced automatically in about 1 min 39 s; 1.65% of requests failed for about 23 s |
+| An Availability Zone is lost | Site down | Simulated: rebuilt in the other AZ with 0 failed requests |
+| Traffic rises | Nowhere to go | 2 → 4 servers automatically (target tracking, CPU 50%), 0 failed requests |
+| Releasing a new version | Hand changes on a live server | New image through code and a pull request, rolled out under load with 0 failed requests |
+| A bad release | Users find it | Stopped by health checks and rolled back automatically, 0 failed requests; runbook for what comes next |
+| Rebuilding a server | Rarely identical | Every server from one versioned, tagged image; the build fails if any check fails |
+| Remote access | SSH open to the internet | No SSH (masked), no public IP, no key; Session Manager only, logged in CloudTrail |
+| Build mistakes | Found when a build or release fails | Caught on the pull request by `lab2-checks` |
+| Cost | Server runs all the time | About $0.11 per hour, only during sessions; no NAT gateway; nothing left after the lab |
 
 ## 14. Lessons learned
 
-*To be filled in.*
+- **Measure, don't assume.** The design said "self-healing"; the drills showed what users actually see: nothing for planned removals, about 23 s of errors for a crash. Both are now numbers, with the trade-off (health-check speed) named.
+- **An automatic rollback is the start of the fix, not the end.** It restored the servers but left the group on the broken version (B4b). The fix is a code change; the [runbook](docs/runbooks/after-automatic-rollback.md) writes this down.
+- **A check you have never seen fail may not be able to fail.** One Phase 3 build check could never fail (`set -e` with `&&`); the broken image proved the release safeguards by failing on purpose.
+- **"Disabled" is not "off".** sshd was disabled but another unit (`cloud-init`) started it; masking is the setting that means it. Found only by looking at a running server, not the build.
+- **Read the documentation and the source before claiming behaviour.** Packer's tunnel creates no inbound rule (plugin source); a refresh refuses to start while its alarm is in ALARM (AWS docs, then seen in the fix forward); new servers don't count in the group's CPU while warming up (p7-02).
+- **Validate the way the real run will.** `packer validate -syntax-only` passed a template the build rejected; full validation now runs on every pull request.
+- **Cost control is a habit, not a setting.** Every session ended with destroy plus a leftover check; the last images were deleted at wrap-up.
 
 ## 15. Next
 
-*To be filled in.*
+**Portfolio:** Lab 6 (FinOps: cost guardrails and a cost janitor) is next on this account, with Labs 3 and 4 on the local track (see the [portfolio README](../../README.md)).
+
+**Improvements this lab would need before real use** (not built; listed honestly):
+
+- HTTPS with a certificate (needs a domain); HTTP redirected.
+- Interface endpoints in both AZs (ADR-003), so Session Manager survives the loss of 2a.
+- A check for security-group rules added outside Terraform (the drift blind spot from Phase 4).
+- CIS item numbers pinned to a named benchmark version (planned for Lab 5).
+- Server logs and memory/disk metrics through the CloudWatch agent or Lab 4's stack (the deferred Phase 6).
+- A rollback alarm on the load balancer's 5xx rate as well as unhealthy targets; client retries or more servers to shrink the crash window.
+- `ansible_python_interpreter` pinned to remove the interpreter-discovery warning.

@@ -1,0 +1,25 @@
+Lab 2 Phase 7B: final leftover check after deleting images v1 and v2 (us-east-2)
+Run at: 2026-12-10T09:08:30Z
+Deleted (2026-12-10): ami-00f162b0a8db24ba1 + snap-0404fb421c5f9576b (v1), ami-00f122019a3ba09ed + snap-0c8d27481b5550ba5 (v2)
+
+$ aws sts get-caller-identity --query Arn --output text
+arn:aws:sts::<account-id>:assumed-role/AccountFullAccessRole/44d824a8-3031-701d-5168-cda575e77694
+
+Count (expect 0 for every row):
+own images (describe-images --owners self)                 0
+own snapshots (describe-snapshots --owner-ids self)        0
+volumes                                                    0
+instances not terminated                                   0
+load balancers                                             0
+target groups                                              0
+Auto Scaling groups                                        0
+launch templates                                           0
+CloudWatch alarms                                          0
+scaling policies                                           0
+VPC endpoints (not deleted)                                0
+Elastic IPs                                                0
+web-tier security groups (olaolu-dev-web*)                 0
+Packer leftovers: security groups packer_*                 0
+Packer leftovers: key pairs packer_*                       0
+
+Kept on purpose (free): IAM service-linked role AWSServiceRoleForAutoScaling; Lab 1 dev/prod networks, state bucket, trail (no hourly cost).
