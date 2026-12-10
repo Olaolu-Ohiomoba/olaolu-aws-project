@@ -1,0 +1,26 @@
+# p7-06 Plan role: Lab 2 permissions removed (Lab 2 Phase 7, 2026-12-10T14:23Z); laptop apply in labs/01-foundation/ci-identity with Olu's yes
+# Reason: Lab 2 is no longer planned in CI (7-F), so its reads were unused (least privilege).
+
+## terraform plan -out=tfplan (excerpt)
+  # module.github_oidc.aws_iam_role_policy.inline["olaolu-gha-plan"] will be updated in-place
+                          - "ec2:GetInstanceUefiData",
+                          - "ec2:DescribeImages",
+                      - Sid       = "ReadLab2Lookups"
+                          - "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/lab2/dev/terraform.tfstate",
+                          - "arn:aws:s3:::olaolu-aws-project-tfstate-afbd78/lab2/dev/terraform.tfstate.tflock",
+Plan: 0 to add, 1 to change, 0 to destroy.
+
+## terraform apply tfplan
+Apply complete! Resources: 0 added, 1 changed, 0 destroyed. (exit 0)
+
+## terraform plan -detailed-exitcode afterwards
+No changes. Your infrastructure matches the configuration. (exit 0)
+
+## IAM policy simulator, role olaolu-gha-plan, aws:RequestedRegion=us-east-2 (expect: Lab 2 denied, dev/prod allowed)
+ec2:DescribeImages        implicitDeny  (Lab 2 image lookup)
+ec2:GetInstanceUefiData   implicitDeny  (Lab 2 image lookup)
+s3:GetObject              implicitDeny  lab2/dev/terraform.tfstate
+s3:PutObject              implicitDeny  lab2/dev/terraform.tfstate.tflock
+s3:GetObject              allowed       dev/terraform.tfstate
+s3:GetObject              allowed       prod/terraform.tfstate
+ec2:DescribeVpcs          allowed       (dev/prod network plans)
