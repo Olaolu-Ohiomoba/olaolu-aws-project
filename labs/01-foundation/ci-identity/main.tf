@@ -3,9 +3,9 @@ locals {
   region       = "us-east-2"
   # State files the pipeline may touch: dev and prod networks only.
   pipeline_state_keys = ["dev/terraform.tfstate", "prod/terraform.tfstate"]
-  # The plan role also plans Lab 2 in PRs (read-only). Lab 2 is applied from the laptop
-  # only (ADR-001), so the apply role never gets this key.
-  plan_state_keys = concat(local.pipeline_state_keys, ["lab2/dev/terraform.tfstate"])
+  # Lab 2 was planned in PRs from Phase 4 to its wrap-up (Lab 2 Phase 7, 2026-12-10); its
+  # state key and image lookups were removed from the plan role when that plan was retired.
+  plan_state_keys = local.pipeline_state_keys
 }
 
 # Plan role: exactly what a dev/prod network plan and the drift check read (Phase 8A).
@@ -21,20 +21,6 @@ data "aws_iam_policy_document" "plan_permissions" {
       "ec2:DescribeVpcAttribute", "ec2:DescribeVpcs",
     ]
     resources = ["*"] # EC2 Describe actions don't support resource-level permissions
-    condition {
-      test     = "StringEquals"
-      variable = "aws:RequestedRegion"
-      values   = [local.region]
-    }
-  }
-
-  # Lab 2 plan lookups (Phase 4E, from CloudTrail of the Lab 2 plans): the golden-image
-  # lookup calls DescribeImages, and the AWS provider's aws_ami data source also calls
-  # GetInstanceUefiData (with the image ID; AWS answers "malformed instance ID").
-  statement {
-    sid       = "ReadLab2Lookups"
-    actions   = ["ec2:DescribeImages", "ec2:GetInstanceUefiData"]
-    resources = ["*"]
     condition {
       test     = "StringEquals"
       variable = "aws:RequestedRegion"

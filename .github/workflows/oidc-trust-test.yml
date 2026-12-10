@@ -57,10 +57,10 @@ jobs:
           }
           check allow "ec2 describe-vpcs (us-east-2)"        aws ec2 describe-vpcs --region us-east-2 --max-results 5
           check allow "s3 head-object dev state"            aws s3api head-object --bucket "$B" --key dev/terraform.tfstate
-          check allow "s3 head-object lab2 state"           aws s3api head-object --bucket "$B" --key lab2/dev/terraform.tfstate
+          # Lab 2 (Phase 4 to its Phase 7 wrap-up): no longer planned in CI, so these must now be denied.
+          check deny  "s3 head-object lab2 state"           aws s3api head-object --bucket "$B" --key lab2/dev/terraform.tfstate
           check deny  "ec2 describe-vpcs (us-east-1)"        aws ec2 describe-vpcs --region us-east-1 --max-results 5
-          # Lab 2 (Phase 4): the golden-image lookup.
-          check allow "ec2 describe-images self (us-east-2)" aws ec2 describe-images --region us-east-2 --owners self --max-results 5
+          check deny  "ec2 describe-images self (us-east-2)" aws ec2 describe-images --region us-east-2 --owners self --max-results 5
           check deny  "ec2 describe-images self (us-east-1)" aws ec2 describe-images --region us-east-1 --owners self --max-results 5
           check deny  "ec2 describe-instances"               aws ec2 describe-instances --region us-east-2 --max-results 5
           check deny  "iam get-role"                         aws iam get-role --role-name olaolu-gha-plan
