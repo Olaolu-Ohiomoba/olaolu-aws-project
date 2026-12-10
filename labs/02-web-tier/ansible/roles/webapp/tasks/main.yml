@@ -24,7 +24,7 @@
     mode: "0755"
 
 - name: Install the app
-  ansible.builtin.copy:
+  copy:  # DELIBERATE lint failure (Lab 2 Phase 7 failure test): short module name; reverted in the next commit
     src: app.py
     dest: "{{ webapp_install_dir }}/app.py"
     owner: root
