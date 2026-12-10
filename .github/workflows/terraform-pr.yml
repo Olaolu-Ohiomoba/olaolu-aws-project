@@ -4,15 +4,15 @@ name: Terraform PR
 #   fmt-validate  -> formatting + syntax checks, no AWS credentials
 #   plan (dev)    -> terraform plan with the read-only OIDC role, plan posted as a PR comment
 #   plan (prod)   -> same for prod
-#   plan (lab2-dev) -> same for the Lab 2 web tier (plan only: Lab 2 is applied from the
-#                      laptop per session, ADR-001, so this plan normally shows the full
-#                      web tier "to add" between sessions; that is expected)
 #   checkov       -> security scan of all Terraform + workflow files, no AWS credentials
 #   gitleaks      -> secret scan of the full git history, no AWS credentials
 #   lab2-checks   -> Lab 2 app unit tests, ansible-lint, packer fmt + validate (both image
 #                    variants), no AWS credentials (Lab 2 Phase 7E)
-# Planned here: envs/dev, envs/prod and labs/02-web-tier/terraform. bootstrap,
-# envs/account and ci-identity are laptop-only (separation of duties).
+# Planned here: envs/dev and envs/prod. bootstrap, envs/account and ci-identity are
+# laptop-only (separation of duties). Lab 2 (labs/02-web-tier/terraform) was planned here
+# until Lab 2 Phase 7: once its images were deleted at wrap-up, its image lookup has nothing
+# to find, so the plan could only fail. Lab 2 code is still checked on every PR by
+# fmt-validate (terraform validate, no AWS) and lab2-checks.
 on:
   pull_request:
     branches: [main]
@@ -182,8 +182,6 @@ jobs:
             dir: labs/01-foundation/envs/dev
           - env: prod
             dir: labs/01-foundation/envs/prod
-          - env: lab2-dev # Lab 2 web tier: plan only, never applied by CI (ADR-001)
-            dir: labs/02-web-tier/terraform
     defaults:
       run:
         working-directory: ${{ matrix.dir }}
