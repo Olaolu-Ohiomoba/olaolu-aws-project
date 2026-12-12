@@ -1,0 +1,33 @@
+Lab 6 Phase 1 (1-D): list prices from the AWS Price List API (free to call), us-east-2, 2026-12-12T10:30Z
+Query endpoint: aws pricing get-products --region us-east-1 (the API's own Region); filter regionCode=us-east-2
+
+$ aws pricing get-products --service-code AWSLambda --filters Type=TERM_MATCH,Field=usagetype,Value=USE2-Request-ARM
+   USE2-Request-ARM | AWS Lambda - Total Requests for ARM - US East (Ohio) | USD 0.0000002000
+
+$ aws pricing get-products --service-code AWSLambda --filters Type=TERM_MATCH,Field=usagetype,Value=USE2-Lambda-GB-Second-ARM
+   USE2-Lambda-GB-Second-ARM | AWS Lambda - Total Compute for ARM - US East (Ohio)-Tier-3 | USD 0.0000106667
+   USE2-Lambda-GB-Second-ARM | AWS Lambda - Total Compute for ARM - US East (Ohio)-Tier-2 | USD 0.0000120001
+   USE2-Lambda-GB-Second-ARM | AWS Lambda - Total Compute for ARM - US East (Ohio)-Tier-1 | USD 0.0000133334
+
+$ aws pricing get-products --service-code AmazonSNS --filters Type=TERM_MATCH,Field=usagetype,Value=USE2-DeliveryAttempts-SMTP
+   USE2-DeliveryAttempts-SMTP | First 1,000 Amazon SNS Email/Email-JSON Notifications per month are free | USD 0.0000000000
+   USE2-DeliveryAttempts-SMTP | $2.00 per 100,000 Amazon SNS Email/Email-JSON Notifications thereafter | USD 0.0000200000
+
+$ aws pricing get-products --service-code AmazonCloudWatch --filters Type=TERM_MATCH,Field=usagetype,Value=USE2-DataProcessing-Bytes
+   USE2-DataProcessing-Bytes | $0.50 per GB custom log data ingested in Standard log class - US East (Ohio) | USD 0.5000000000
+
+$ aws pricing get-products --service-code AmazonCloudWatch --filters Type=TERM_MATCH,Field=usagetype,Value=USE2-TimedStorage-ByteHrs
+   USE2-TimedStorage-ByteHrs | $0.03 per GB-mo of log storage - US East (Ohio) | USD 0.0300000000
+
+$ aws pricing get-products --service-code AmazonEC2 --filters Type=TERM_MATCH,Field=usagetype,Value=USE2-EBS:VolumeUsage.gp3
+   USE2-EBS:VolumeUsage.gp3 | $0.08 per GB-month of General Purpose (gp3) provisioned storage - US East (Ohio) | USD 0.0800000000
+
+$ aws pricing get-products --service-code AmazonVPC --filters Type=TERM_MATCH,Field=usagetype,Value=USE2-PublicIPv4:IdleAddress
+   USE2-PublicIPv4:IdleAddress | $0.005 per Idle public IPv4 address per hour | USD 0.0050000000
+
+Not in the Price List API output above (from AWS pricing pages, read 2026-12-12):
+  EventBridge Scheduler: 14,000,000 invocations per month free, then $1.00 per million (aws.amazon.com/eventbridge/pricing)
+  AWS Budgets: monitoring and notifications free of charge (aws.amazon.com/aws-cost-management/aws-budgets/pricing)
+
+Estimate (list prices, lab assumptions): janitor 1 run/day, ~10 s at 256 MB = ~75 GB-s/month -> < $0.01/month; requests, Scheduler, SNS email, budgets -> $0;
+drill: 1 GB gp3 for ~2 days ~ $0.01, idle Elastic IP ~48 h x $0.005 ~ $0.24 -> about $0.25. Lab total well under $1.

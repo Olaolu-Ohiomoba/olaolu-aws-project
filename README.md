@@ -29,7 +29,7 @@ Method notes: a large sample of the most relevant postings, not all listings; sk
 | 3 | Kubernetes platform: limits, autoscaling, GitOps | Runaway workloads and unsafe releases | Planned |
 | 4 | Observability and incident response | Outages found by customers first | Planned |
 | 5 | Identity, least privilege and auto-remediation | Excessive access and undetected misconfiguration | Planned |
-| 6 | FinOps: cost guardrails and a cost janitor | Surprise cloud bills | Planned |
+| 6 | [FinOps: cost guardrails and a cost janitor](labs/06-finops/) | Surprise cloud bills | **In progress** (started 2026-12-12): Phase 1 design complete (decisions, ADRs, account limits, prices); next the tag standard and a CI tag rule |
 | 7 | Backup, disaster recovery and region rebuild | Untested backups | Planned |
 | 8 | Azure landing zone governance (optional) | An ungoverned Azure subscription | Planned |
 
