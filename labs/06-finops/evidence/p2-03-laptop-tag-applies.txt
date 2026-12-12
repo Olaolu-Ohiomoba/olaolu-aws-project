@@ -1,0 +1,36 @@
+Lab 6 Phase 2E: tag retrofit applied from the laptop to the 3 laptop-only roots (branch lab6-phase2-tags, before merge)
+Date: 2026-12-12. Each: terraform plan -out=tfplan -> Olu's yes -> terraform apply tfplan -> re-plan. Account IDs redacted.
+
+Root                  Plan (add/change/destroy)   Apply result                          Re-plan
+bootstrap             0 / 2 / 0                   0 added, 1 changed, 0 destroyed       No changes
+envs/account          0 / 4 / 0                   0 added, 3 changed, 0 destroyed       No changes
+ci-identity           0 / 3 / 0                   0 added, 3 changed, 0 destroyed       No changes
+
+Planned but not applied: bucket policies (state bucket, trail bucket) were shown as 'updated' because their policy
+documents reference a bucket with a pending tag change ('known after apply'). At apply Terraform found them identical and skipped them.
+The IAM role trust policies showed the same effect; they were compared at apply and not changed (CloudTrail below).
+
+== Verification (read-only, after apply)
+-- state bucket policy statements:
+   DenyInsecureTransport Deny s3:*
+-- trail bucket policy statements:
+   AWSCloudTrailAclCheck Allow s3:GetBucketAcl
+   AWSCloudTrailWrite Allow s3:PutObject
+   DenyInsecureTransport Deny s3:*
+-- trail logging: true
+-- olaolu-aws-project-tfstate-afbd78 tag keys: CostCenter Environment Expiry Lab ManagedBy Owner Project Repository 
+-- olaolu-aws-project-cloudtrail-afbd78 tag keys: CostCenter Environment Expiry Lab ManagedBy Owner Project Repository 
+-- role olaolu-gha-plan trust subjects:
+     repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:pull_request
+     repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:environment:drift
+   tag keys: CostCenter Environment Expiry Lab ManagedBy Owner Project Repository 
+-- role olaolu-gha-apply trust subjects:
+     repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:environment:dev
+     repo:Olaolu-Ohiomoba@363023321/olaolu-aws-project@1477762107:environment:prod
+   tag keys: CostCenter Environment Expiry Lab ManagedBy Owner Project Repository 
+-- CloudTrail event history (us-east-1, where IAM events are recorded), since 2026-12-12T21:30Z:
+     UpdateAssumeRolePolicy     0 events
+     TagRole                    2 events
+     TagOpenIDConnectProvider   1 events
+
+Note: the aws login session expired right after the ci-identity apply (ExpiredToken on the re-plan); after aws login the checks above were run.

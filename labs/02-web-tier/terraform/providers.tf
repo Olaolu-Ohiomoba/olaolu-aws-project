@@ -9,6 +9,8 @@ provider "aws" {
       ManagedBy   = "terraform"
       Lab         = "02-web-tier"
       Repository  = "Olaolu-Ohiomoba/olaolu-aws-project"
+      CostCenter  = "portfolio-labs"
+      Expiry      = var.expiry # required: set at every session apply (Lab 6 tag standard)
     }
   }
 }

@@ -51,3 +51,16 @@ variable "max_size" {
   default     = 4
   description = "Most web servers the group may scale to."
 }
+
+# Lab 6 tag standard: every Lab 2 session states when its resources may be
+# removed. No default on purpose (Checkov would evaluate a date default as
+# arithmetic, and a default would hide the decision).
+variable "expiry" {
+  description = "Expiry tag for this session's resources, YYYY-MM-DD (e.g. tomorrow)"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", var.expiry))
+    error_message = "expiry must be a date in the form YYYY-MM-DD."
+  }
+}
