@@ -1,0 +1,39 @@
+Lab 6 Phase 2G: tag coverage AFTER the retrofit (read-only)
+Date: 2026-12-12 (UTC 22:25), after PR merge + pipeline apply (dev, prod) and laptop applies (p2-03).
+Script labs/06-finops/janitor/tag_coverage.py, tag:GetResources (us-east-2, no charge). Account IDs replaced with <ACCOUNT_ID>.
+
+Tag coverage, Region us-east-2: 21 of 22 resources carry all 8 required tags (95%)
+Required: Project, Environment, Owner, ManagedBy, Lab, Repository, CostCenter, Expiry
+
+Resources missing each key:
+  Project      1
+  Environment  1
+  Owner        1
+  ManagedBy    1
+  Lab          1
+  Repository   1
+  CostCenter   1
+  Expiry       1
+
+  Resource type                          count  fully tagged
+  cloudtrail:trail                           1             1
+  ec2:internet-gateway                       2             2
+  ec2:route-table                            4             4
+  ec2:security-group                         2             2
+  ec2:subnet                                 8             8
+  ec2:vpc                                    2             2
+  s3                                         2             2
+  ssm:session                                1             0
+
+Resources with gaps (ARN | ManagedBy | missing keys):
+  arn:aws:ssm:us-east-2:<ACCOUNT_ID>:session/44d824a8-3031-701d-5168-cda575e77694-64ynydykqg2av9onah7h7jynsa | - | Project, Environment, Owner, ManagedBy, Lab, Repository, CostCenter, Expiry
+
+== Outside the Tagging API report: tag keys read directly
+  IAM role olaolu-gha-plan    CostCenter Environment Expiry Lab ManagedBy Owner Project Repository 
+  IAM role olaolu-gha-apply   CostCenter Environment Expiry Lab ManagedBy Owner Project Repository 
+  IAM OIDC provider           CostCenter Environment Expiry Lab ManagedBy Owner Project Repository 
+  Budget (monthly)            CostCenter Environment Expiry Lab ManagedBy Owner Project Repository 
+
+BEFORE (p2-02) -> AFTER
+  Tagging API view: 0 of 22 (0%) -> 21 of 22 (95%); the remaining 1 is the AWS-made ssm:session record (not code; the janitor will ignore this type).
+  IAM roles + OIDC provider: 5 of 8 keys -> 8 of 8. Budget: now 8 of 8 (not visible to the Tagging API).
