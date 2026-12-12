@@ -23,7 +23,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PORT = int(os.environ.get("APP_PORT", "8080"))
 VERSION = os.environ.get("APP_VERSION", "dev")
 HEALTH_FAULT = os.environ.get("APP_HEALTH_FAULT", "0") == "1"
-IMDS = "http://169.254.169.254/latest"
+# Metadata service address. Only tests change it (CI runners can themselves be EC2
+# instances, found in Lab 6); on servers the default is always used.
+IMDS = os.environ.get("APP_IMDS_URL", "http://169.254.169.254/latest")
 
 _metadata = None
 _metadata_lock = threading.Lock()

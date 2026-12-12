@@ -83,11 +83,19 @@ jobs:
           "$RUNNER_TEMP/checkov/bin/pip" install --quiet "checkov==${CHECKOV_VERSION}"
           echo "$RUNNER_TEMP/checkov/bin" >> "$GITHUB_PATH"
 
-      - name: checkov (Terraform + GitHub Actions)
+      - name: Lab 6 tag rule tests (each example root passes or fails as expected)
+        # Proves the custom checks load and can fail (ADR-002); runs the real checkov command.
+        run: python3 -m unittest discover -s labs/06-finops/policies/tests -v
+
+      - name: checkov (Terraform + GitHub Actions + Lab 6 tag rule)
         # Fails on any finding that isn't fixed or skipped in the code with a written reason.
+        # The Lab 6 tag standard (CKV_OLAOLU_1/2) runs on every root; its example roots
+        # are skipped here because half of them are bad on purpose.
         run: |
           checkov --version
-          checkov -d . --framework terraform github_actions --compact --quiet --skip-download
+          checkov -d . --framework terraform github_actions --compact --quiet --skip-download \
+            --external-checks-dir labs/06-finops/policies/checks \
+            --skip-path labs/06-finops/policies/tests
 
   gitleaks:
     name: gitleaks

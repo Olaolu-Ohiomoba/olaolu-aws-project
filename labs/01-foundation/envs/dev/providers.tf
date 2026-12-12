@@ -9,6 +9,8 @@ provider "aws" {
       ManagedBy   = "terraform"
       Lab         = "01-foundation"
       Repository  = "Olaolu-Ohiomoba/olaolu-aws-project"
+      CostCenter  = "portfolio-labs"
+      Expiry      = "permanent"
     }
   }
 }

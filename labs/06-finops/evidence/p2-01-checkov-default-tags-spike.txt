@@ -1,0 +1,44 @@
+Lab 6 Phase 2B: can a Checkov custom check read provider default_tags? (local, no AWS)
+Date: 2026-12-12 (UTC 21:11)   Checkov 3.4.14 (same version CI pins)
+
+Throwaway checks (scratchpad, not committed): a BaseProviderCheck on provider "aws" and a BaseResourceCheck on aws_*.
+Note: --external-checks-dir loads nothing unless the folder contains __init__.py (first run: no result at all).
+
+== 1. Whole repository (checkov -d . --external-checks-dir ...): every root with a provider block is seen
+Passed checks: 6, Failed checks: 0, Skipped checks: 0
+	File: /labs/01-foundation/bootstrap/providers.tf:1-14
+	File: /labs/01-foundation/ci-identity/providers.tf:1-13
+	File: /labs/01-foundation/envs/account/providers.tf:1-13
+	File: /labs/01-foundation/envs/dev/providers.tf:1-14
+	File: /labs/01-foundation/envs/prod/providers.tf:1-14
+	File: /labs/02-web-tier/terraform/providers.tf:1-14
+
+== 2. What the check receives for envs/dev (real values)
+SPIKE default_tags raw: [{"tags": [{"Environment": "dev", "Lab": "01-foundation", "ManagedBy": "terraform", "Owner": "Olaolu-Ohiomoba", "Project": "olaolu-aws-project", "Repository": "Olaolu-Ohiomoba/olaolu-aws-project"}]}]
+
+== 3. Value forms (test fixtures)
+-- fixture varexp:
+    tags = {
+      Expiry   = var.expiry
+      ExpiryD  = var.expiry_d
+      Combined = "x-${var.expiry}"
+SPIKE default_tags raw: [{"tags": [{"Combined": "x-${var.expiry}", "Expiry": "var.expiry", "ExpiryD": 1983}]}]
+-- fixture literal:
+    tags = {
+      Literal = "2026-12-31"
+      Perm    = "permanent"
+      Local   = local.exp
+    }
+SPIKE default_tags raw: [{"tags": [{"Literal": "2026-12-31", "Local": 1983, "Perm": "permanent"}]}]
+
+== 4. Resource-level override of a required key (fixture override)
+SPIKE2 aws_s3_bucket tags: [{'CostCenter': 'other', 'Name': 'x'}]
+SPIKE2 aws_vpc tags: [{'Name': 'v'}]
+Passed checks: 1, Failed checks: 1, Skipped checks: 0
+
+FINDINGS
+- A provider check sees default_tags with real values in all 6 roots: the Checkov route (ADR-002 first choice) works.
+- A date literal "2026-12-31" arrives intact; a date that comes from a variable DEFAULT or a local is evaluated as arithmetic (2026-12-31 = 1983).
+- A variable with no default arrives as the text var.<name>.
+- A resource check on aws_* sees a resource's own tags, so overrides of required keys can be caught.
+- Limit: a root with no provider "aws" block is not checked by a provider check.
