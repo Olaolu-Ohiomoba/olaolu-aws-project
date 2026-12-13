@@ -30,7 +30,7 @@ variable "app_port" {
 
 variable "instance_type" {
   type        = string
-  default     = "t4g.small" # Arm; matches the golden image (D6)
+  default     = "t4g.medium" # DEMO (Lab 6 3E): cost comment test; reverted next
   description = "Instance type of the web servers."
 }
 
