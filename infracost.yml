@@ -1,0 +1,24 @@
+# Infracost projects for the cost estimate on pull requests (Lab 6 Phase 3).
+# A static file is used as-is (no auto-detection): only these roots are priced.
+# Not listed on purpose: laptop-only roots (bootstrap, envs/account, ci-identity;
+# near $0 and outside the pipeline), modules on their own (priced through the roots),
+# and the tag-rule example roots in labs/06-finops/policies/tests (bad on purpose).
+version: "0.3"
+
+projects:
+  - path: labs/01-foundation/envs/dev
+    name: lab1-dev
+    usage_file: infracost-usage.yml
+
+  - path: labs/01-foundation/envs/prod
+    name: lab1-prod
+    usage_file: infracost-usage.yml
+
+  # Lab 2 runs only in sessions (destroyed after each), so its figure is what it
+  # would cost if left running all month (730 hours), not what it actually costs.
+  - path: labs/02-web-tier/terraform
+    name: lab2-web-tier
+    usage_file: infracost-usage.yml
+    terraform:
+      vars:
+        expiry: "2099-12-31" # placeholder for the required variable; parsing only, never applied
