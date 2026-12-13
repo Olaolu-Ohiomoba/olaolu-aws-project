@@ -8,6 +8,9 @@ name: Terraform PR
 #   gitleaks      -> secret scan of the full git history, no AWS credentials
 #   lab2-checks   -> Lab 2 app unit tests, ansible-lint, packer fmt + validate (both image
 #                    variants), no AWS credentials (Lab 2 Phase 7E)
+#   cost-estimate -> Infracost cost comment for the roots in infracost.yml; comment only,
+#                    NOT a required check (a vendor outage must not block merges); no AWS
+#                    credentials (Lab 6 Phase 3)
 # Planned here: envs/dev and envs/prod. bootstrap, envs/account and ci-identity are
 # laptop-only (separation of duties). Lab 2 (labs/02-web-tier/terraform) was planned here
 # until Lab 2 Phase 7: once its images were deleted at wrap-up, its image lookup has nothing
@@ -269,3 +272,37 @@ jobs:
             } else {
               await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body });
             }
+
+  cost-estimate:
+    name: cost-estimate
+    runs-on: ubuntu-latest
+    # Infracost's CI image, pinned by digest (their docs: only the exact digest is
+    # immutable). Tag 2 resolved to this digest on 2026-12-13. Update deliberately.
+    container:
+      image: ghcr.io/infracost/ci@sha256:ee7fa104b8e611ee7950bff2b933b41f9a142f75e1cb72d5f521cc96be3de967
+    permissions:
+      contents: read        # read the code
+      pull-requests: write  # post or update the cost comment
+    env:
+      # Infracost CLI v2 token (repo secret, 90-day expiry: renew before 2027-03-13).
+      # Secrets are not passed to pull requests from forks.
+      INFRACOST_CLI_AUTHENTICATION_TOKEN: ${{ secrets.INFRACOST_CLI_AUTHENTICATION_TOKEN }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out the base commit (what main has)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+
+      - name: Check out the pull request commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+          persist-credentials: false
+
+      - name: Cost difference, posted as a PR comment
+        # Reads the Terraform code directly (no plan, no state, no AWS credentials).
+        run: infracost-ci diff --base-path base --head-path head

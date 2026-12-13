@@ -1,0 +1,15 @@
+# Expected usage for usage-based prices (Lab 6 Phase 3), so they are not shown as
+# "depends on usage". Small lab values, per month. Keys taken from Infracost's
+# infracost-usage-defaults.small.yml (read 2026-12-13).
+version: 0.1
+
+resource_type_default_usage:
+  aws_lb:
+    new_connections: 1      # per second, on average (k6 tests are short bursts)
+    active_connections: 10  # per minute, on average
+    processed_bytes_gb: 1   # GB a month
+    rule_evaluations: 1     # rules processed x request rate
+  aws_vpc_endpoint:
+    monthly_data_processed_gb: 1 # GB a month (SSM agent traffic)
+# Lab 6 janitor (Phase 5): aws_lambda_function (monthly_requests, request_duration_ms)
+# and aws_cloudwatch_log_group (monthly_data_ingested_gb, storage_gb) go here.

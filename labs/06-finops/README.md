@@ -1,13 +1,13 @@
 # Lab 6: FinOps: Cost Guardrails and a Cost Janitor
 
-> **Status: in progress (started 2026-12-12).** Phases 1 (design) and 2 (tag standard and CI tag rule) complete; Phase 3 (cost estimate on pull requests) next. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
+> **Status: in progress (started 2026-12-12).** Phases 1 (design), 2 (tag standard and CI tag rule) and 3 (cost estimate on pull requests) complete; Phase 4 (budget alerts) next. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
 
 - **Problem:** cloud spend that nobody notices and nobody owns until the bill arrives: forgotten resources keep billing, untagged resources cannot be traced to an owner, and budget alerts arrive late and do nothing.
 - **What this lab builds (planned):** a tag standard (`CostCenter`, `Expiry`) enforced by a policy-as-code rule in CI, applied to Lab 1 as well; a cost estimate on every pull request; earlier budget alerts; and a **cost janitor**, a scheduled Python (boto3) Lambda function that finds waste and untagged resources, emails a report and, for dev resources only, cleans up after a grace period.
-- **Results so far (lab measurements):** tag coverage of the resources AWS can list went from **0 of 22 to 21 of 22** (the last is an AWS-made session record); every Terraform root now carries 8 required tags, and a pull request that drops one cannot merge (Phase 2).
+- **Results so far (lab measurements):** tag coverage of the resources AWS can list went from **0 of 22 to 21 of 22** (the last is an AWS-made session record); every Terraform root now carries 8 required tags, and a pull request that drops one cannot merge (Phase 2). Every pull request now gets a cost comment: a one-word instance-type change showed as **+$25 a month** before merge (Phase 3).
 
 ## 2. Why this lab: the problem and the evidence
 
@@ -31,7 +31,7 @@ flowchart TB
     subgraph gh["GitHub (pull request checks, no AWS credentials)"]
         rule[Tag rule<br/>custom Checkov check]
         tests[Janitor unit tests<br/>mocked AWS]
-        cost[Cost estimate<br/>Infracost, optional]
+        cost[Cost estimate comment<br/>Infracost, not required]
     end
 
     laptop([Laptop: terraform apply]) --> lambda
@@ -64,7 +64,7 @@ flowchart TB
 ## 5. Prerequisites
 
 - Lab 1 complete: state bucket, CloudTrail, the budget in `envs/account`, CI roles and pipelines.
-- Workstation: Terraform 1.17.2, AWS CLI 2.42.6, Python 3.12 (local tests; the function runs on Lambda's Python 3.15). *Planned:* moto (mocked AWS for unit tests), Infracost (Phase 3, if chosen).
+- Workstation: Terraform 1.17.2, AWS CLI 2.42.6, Python 3.12 (local tests; the function runs on Lambda's Python 3.15). An Infracost account with a CLI v2 token stored as the repository secret `INFRACOST_CLI_AUTHENTICATION_TOKEN` (Phase 3; nothing installed locally: CI runs Infracost's container). *Planned:* moto (mocked AWS for unit tests).
 
 ## 6. Implementation
 
@@ -72,7 +72,7 @@ flowchart TB
 | --- | --- | --- |
 | 1 | Design and prerequisites: scope, decisions, account checks, prices, README skeleton, ADRs | Complete (2026-12-12) |
 | 2 | Tag standard and CI tag rule; Lab 1 retrofit; tag coverage before and after | Complete (2026-12-12) |
-| 3 | Cost estimate on pull requests (Infracost, optional) | Planned |
+| 3 | Cost estimate on pull requests (Infracost) | Complete (2026-12-13) |
 | 4 | Budget alerts (50%, 80%, 100% forecast) | Planned |
 | 5 | Cost janitor in report-only mode, with tests and IAM proof | Planned |
 | 6 | Planted-waste drill: detection, then dev-only clean-up | Planned |
@@ -122,6 +122,47 @@ No AWS resources were created in this phase.
 
 No billable resources were created in this phase; tag changes and the read-only API calls cost nothing.
 
+### Phase 3: cost estimate on pull requests
+
+**Goal:** the monthly cost of a change is visible on the pull request, before it is merged, without giving the tool AWS credentials and without letting it block merges.
+
+**How it works:** a new job, `cost-estimate`, in the existing pull request workflow runs Infracost's CI container, pinned by digest. It checks out `main` and the pull request side by side, reads the Terraform code directly (no plan, no state, no AWS credentials) and posts or updates one comment with the monthly difference. [`infracost.yml`](../../infracost.yml) at the repository root lists exactly which roots are priced: Lab 1 `dev` and `prod`, and Lab 2's web tier. Left out are the laptop-only roots (near $0), the modules on their own (priced through the roots) and the tag-rule example roots. [`infracost-usage.yml`](../../infracost-usage.yml) gives small lab values for usage-based prices (load balancer and endpoint traffic) instead of the vendor's defaults of about $5 a month per resource.
+
+| Part | What was done | Result |
+| --- | --- | --- |
+| 3-A | Design: run inside our own workflow rather than installing the vendor's GitHub App; comment only, **not** a required check; 3 roots; a usage file; compare with our own estimate; a demo change | Agreed. The App was not installed, so no third party holds standing access to the repository |
+| 3-B | Re-read the vendor's current documentation and terms; sign-up; token | Free CI/CD tier, 1,000 runs a month. The CLI sends cost-related resource settings, not the plan file, credentials or secrets ([p3-01](evidence/p3-01-infracost-docs-check.txt)). A CLI v2 token named `gha-olaolu-aws-project`, **expiring 2027-03-13** ([p3-02](evidence/p3-02-infracost-cli-v2-token.png)), stored only as a repository secret ([p3-03](evidence/p3-03-github-secret-added.png)) |
+| 3-C | Job, config file and usage file written; container pinned to `sha256:ee7fa104…` (tag `2` resolved on 2026-12-13); job permissions `contents: read` and `pull-requests: write` only; checkouts without stored credentials | YAML valid, Checkov 264 + 253 passed / 0 failed, `terraform fmt` clean |
+| 3-D | Pull request #33 | 7 required checks green plus `cost-estimate` (not required) ([p3-04](evidence/p3-04-pr-checks.png)); comment: Lab 1 dev and prod **$0**, Lab 2 **$69 a month** if left running ([p3-05](evidence/p3-05-infracost-comment.png)) |
+| 3-E | **Demo:** one commit changed Lab 2's default instance type from `t4g.small` to `t4g.medium`; then reverted | Comment updated in place to **"Monthly estimate increased by $25"** (servers $25 → $49, total $69 → $93) ([p3-06](evidence/p3-06-infracost-demo-increase.png)); after the revert, back to $69 ([p3-07](evidence/p3-07-infracost-after-revert.png)) |
+
+**Infracost's figure against our own (Lab 2, per month if running 730 hours):**
+
+| Item | Infracost | Own check (AWS Price List, us-east-2) |
+| --- | --- | --- |
+| 2 × t4g.small | $25 | 2 × $0.0168/h = $24.53 |
+| Application Load Balancer | $16 (+$0.23 LCU) | $0.0225/h = $16.43 |
+| 3 interface endpoints | $7 each | $0.01/h each = $7.30 |
+| Detailed monitoring, disks, alarm | $4, $1, $0.10 | not in our hourly estimate |
+| Load balancer's public IPv4 addresses | **not shown** | 2 × $0.005/h = $7.30 |
+| **Total** | **$69** | about $76 |
+
+The line items match the list prices. The gap is the load balancer's public IPv4 addresses, which Infracost does not price: a reviewer reading only the comment would underestimate Lab 2 by about 10%.
+
+**Problems and fixes in Phase 3:**
+
+| Problem | Cause | Fix / lesson |
+| --- | --- | --- |
+| The token name in my plan (`INFRACOST_API_KEY`) was wrong | Infracost replaced its CLI; the old key now belongs to the "legacy" CLI | Re-read the vendor's documentation before building; the secret is `INFRACOST_CLI_AUTHENTICATION_TOKEN` |
+| Finding the right token took three tries | The docs mention "service account token or personal access token" without a menu path; the dashboard says service accounts **cannot** be used by CI, and the user settings offer MCP tokens (for AI clients, acting as the user) | Neither used. The right one is under CLI tokens, **CLI v2 tokens**: made for CI, with an expiry |
+| Token name rejected | 30-character limit | `gha-olaolu-aws-project` (same `gha` prefix as the CI roles) |
+| The first comment "failed" 47 resources on tags | A vendor **example tagging policy** (a 14-day trial) wanted a `Service` tag and `Environment` = `Dev`/`Stage`/`Prod`, contradicting our standard ([p3-05c](evidence/p3-05c-infracost-tag-policy-conflict.png)) | Disabled in the Infracost dashboard; our own rule (Phase 2) is the only authority on tags |
+| I predicted the revert would show "decreased by $25"; it showed "increased by $0.26" | Infracost compares the pull request with `main`, not with the previous commit. `main` had no `infracost.yml`, so its Lab 2 was found automatically and priced without the usage file: +$0.26 is just the usage values, +$25 was the bigger servers on top | Check what a tool compares against before trusting a "difference". The table's "+$68 baseline" also treated Lab 2 as new on this first pull request |
+
+**Known limits:** the comment is not a required check, so a vendor outage cannot block merges, but nothing forces anyone to read it. Public IPv4 is not priced. The comment also carries vendor extras (a CO₂ estimate, a link to their AI agent and leaderboard). Each run is uploaded to Infracost Cloud (acceptable here: the repository is public). Infracost's container and GitHub's short-lived pull request token run together in one job; the digest pin means the container cannot change without a commit here, and secrets are not passed to pull requests from forks. **The token expires on 2027-03-13** and must be renewed before then; when it lapses, the job fails without blocking merges.
+
+No AWS resources were created in this phase.
+
 ## 7. Testing and validation
 
 | Test | Expected | Actual | Evidence |
@@ -131,6 +172,9 @@ No billable resources were created in this phase; tag changes and the read-only 
 | Pull request dropping `CostCenter` from `envs/dev` | `checkov` red, merge disabled | as expected | [p2-05](evidence/p2-05-tag-rule-blocks-merge.png), [p2-05b](evidence/p2-05b-tag-rule-failure-log.png) |
 | Tag coverage in AWS before and after | 0% before; all Terraform resources after | 0 of 22, then 21 of 22 (the last not from code) | [p2-02](evidence/p2-02-tag-coverage-before.txt), [p2-08](evidence/p2-08-tag-coverage-after.txt) |
 | Tag-only applies change nothing else | re-plans "No changes"; trust policies unchanged | as expected; CloudTrail `UpdateAssumeRolePolicy` 0 | [p2-03](evidence/p2-03-laptop-tag-applies.txt) |
+| Cost comment on a pull request | comment posted, all required checks still green | Lab 1 $0, Lab 2 $69 a month | [p3-04](evidence/p3-04-pr-checks.png), [p3-05](evidence/p3-05-infracost-comment.png) |
+| Instance type `t4g.small` → `t4g.medium` (demo) | about +$25 a month (2 × $0.0168/h × 730 h) | "increased by $25"; back after the revert | [p3-06](evidence/p3-06-infracost-demo-increase.png), [p3-07](evidence/p3-07-infracost-after-revert.png) |
+| Infracost's Lab 2 figure against our list prices | line items match | match; public IPv4 ($7.30 a month) not priced | Phase 3 |
 
 *Planned:* janitor unit tests against mocked AWS in CI; the janitor's first report checked against what actually exists; IAM tag conditions proven with the policy simulator.
 
@@ -152,6 +196,8 @@ Implements controls aligned to NIST SP 800-53 Rev. 5 (IDs checked against the OS
 | The tag rule is itself tested, including that it fails | SA-11 Developer Testing and Evaluation | 2 | p2-01, rule tests |
 | What exists in AWS is measured against the standard, before and after a change | CM-8 System Component Inventory | 2 | p2-02, p2-08 |
 | Tag changes to shared and identity resources are planned, reviewed, applied and verified to change nothing else | CM-3(2) Testing, Validation, and Documentation of Changes | 2 | p2-03, p2-06, p2-07, p2-07b |
+| The cost impact of a change is shown on the pull request before merge (NIST's CM-4 covers security and privacy impact; cost is an extension of the same practice) | CM-4 Impact Analyses | 3 | p3-05, p3-06, p3-07 |
+| An external service is used with limits: no AWS credentials, a CI-only token with an expiry, image pinned by digest, not able to block merges, data sent documented | SA-9 External System Services | 3 | p3-01, p3-02, p3-03, p3-04 |
 
 *Planned:* janitor controls (Phases 5 and 6).
 
@@ -169,6 +215,8 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 | Planted gp3 volume | $0.08 per GB-month | 1 GB for about 2 days | about $0.01 |
 | Planted idle Elastic IP | $0.005 per hour | about 48 hours | about $0.24 |
 
+| Infracost CI/CD | free tier, 1,000 runs a month | one run per pull request push | $0 |
+
 **Costs deliberately avoided:** a planted NAT gateway ($0.045 per hour plus $0.045 per GB); the Cost Explorer API ($0.01 per request; the console is used instead).
 **Hidden costs:** an idle Elastic IP bills every hour it exists; log groups without retention keep data, and bill for it, forever.
 **Actual spend:** *recorded in [the cost log](../../docs/cost-log.md).*
@@ -184,6 +232,7 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 | Resources listed by the Tagging API with all 8 required tags | 0 of 22 (0%) | 21 of 22 (95%; the last is an AWS-made session record) |
 | CI roles and OIDC provider with all 8 tags | 0 of 3 (5 of 8 keys each) | 3 of 3 |
 | Terraform roots passing the tag rule | 0 of 6 | 6 of 6, enforced on every pull request |
+| Cost of a change visible before merge | no (cost known only from Cost Explorer, after the spend) | every pull request: a one-word instance change showed as +$25 a month |
 
 *More rows from later phases.*
 
@@ -193,6 +242,9 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 - **Know how your tool reads values.** Checkov turned a date from a variable into `1983`; the rule now accepts only forms it can read reliably.
 - **"Known after apply" is not a change, but prove it.** A tag change made four policies look changed; re-plans, live reads and CloudTrail showed nothing else moved.
 - **Tests must not depend on the machine they run on.** A CI runner that was an EC2 instance broke a Lab 2 test that assumed otherwise; the fix also added the missing test of the IMDSv2 path.
+- **Re-read a vendor's docs on the day you build.** The CLI, the token name and the recommended setup had all changed since the plan was written (Phase 3).
+- **Know what a tool compares against.** Infracost diffs against `main`, not the previous commit; my prediction for the revert was wrong until I read it that way.
+- **A cost tool is an estimate, not a bill.** Infracost matched list prices line by line but left out public IPv4, about 10% of Lab 2.
 
 ## 15. Next
 
