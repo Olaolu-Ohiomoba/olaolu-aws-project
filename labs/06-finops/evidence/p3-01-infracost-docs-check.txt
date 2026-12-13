@@ -1,0 +1,26 @@
+Lab 6 Phase 3B: Infracost documentation check (read 2026-12-13, before sign-up)
+
+Pricing (https://www.infracost.io/pricing/)
+- "Infracost CI/CD": Free, "1000 free runs per month", integrates with GitHub. "Run" not defined.
+- Credit card for the free tier: not stated in the readable page text (check at sign-up; stop if asked).
+
+What leaves the runner (https://www.infracost.io/docs/faq/)
+- "The CLI does not send the Terraform plan JSON file, or any cloud credentials or secrets to the Cloud Pricing API."
+- Sends cost-related resource parameters, the count of Terraform resource types, and for error tracking OS, Terraform version, CI type, Infracost version.
+- Needs no cloud credentials: "Infracost parses code directly and uses pricing data to estimate costs."
+- CI integration: `infracost-ci diff` "posts or updates the pull request comment, and uploads the run to Infracost Cloud"
+  (https://www.infracost.io/docs/integrations/github_actions/). Acceptable here: the repository is public.
+
+Current tooling (changed since the older approach)
+- New CLI: github.com/infracost/cli, Apache-2.0, latest v2.24.0 (released 09 Dec). The old infracost/infracost v0.10.x is labelled "legacy CLI".
+- The CLI needs authentication; in CI: env var INFRACOST_CLI_AUTHENTICATION_TOKEN (service account token or personal access token).
+- GitHub App = vendor-recommended path; in-pipeline integration documented with container ghcr.io/infracost/ci:2,
+  checkout of base and head commits, `infracost-ci diff --base-path base --head-path head`,
+  permissions contents: read, pull-requests: write, GITHUB_TOKEN posts the comment.
+- Pinning (https://www.infracost.io/docs/integrations/cicd_integrations/): "Only the exact version is immutable, so pin by digest if you need the bytes pinned."
+
+Usage file (https://www.infracost.io/docs/features/usage_based_resources/ and infracost-usage-defaults.small.yml)
+- infracost-usage.yml, referenced from infracost.yml (usage_file:).
+- aws_lambda_function: monthly_requests, request_duration_ms. aws_cloudwatch_log_group: storage_gb, monthly_data_ingested_gb, monthly_data_scanned_gb.
+
+Not verified: checksum file names for the CLI release (assets list did not load); credit-card answer.
