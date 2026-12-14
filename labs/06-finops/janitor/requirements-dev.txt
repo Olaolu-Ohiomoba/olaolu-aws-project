@@ -1,0 +1,3 @@
+# Local and CI tests only (not packaged). moto fakes AWS in memory: no account, no cost.
+-r requirements.txt
+moto[ec2,logs,resourcegroupstaggingapi,sns]==5.2.7

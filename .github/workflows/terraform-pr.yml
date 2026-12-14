@@ -8,6 +8,8 @@ name: Terraform PR
 #   gitleaks      -> secret scan of the full git history, no AWS credentials
 #   lab2-checks   -> Lab 2 app unit tests, ansible-lint, packer fmt + validate (both image
 #                    variants), no AWS credentials (Lab 2 Phase 7E)
+#   lab6-checks   -> Lab 6 cost janitor unit tests against moto (fake AWS), Python 3.15 like
+#                    the Lambda runtime, no AWS credentials (Lab 6 Phase 5)
 #   cost-estimate -> Infracost cost comment for the roots in infracost.yml; comment only,
 #                    NOT a required check (a vendor outage must not block merges); no AWS
 #                    credentials (Lab 6 Phase 3)
@@ -176,6 +178,39 @@ jobs:
           packer fmt -check -diff .
           packer validate .
           packer validate -var health_fault=true .
+
+  # Lab 6 cost janitor unit tests (Lab 6 Phase 5). Runs always, so it can be a required check.
+  # moto fakes AWS in memory; the fake credentials below are the values moto's docs use and
+  # cannot reach a real account (and metadata lookups are switched off).
+  lab6-checks:
+    name: lab6-checks
+    runs-on: ubuntu-latest
+    env:
+      AWS_EC2_METADATA_DISABLED: "true"
+      AWS_ACCESS_KEY_ID: testing
+      AWS_SECRET_ACCESS_KEY: testing
+      AWS_DEFAULT_REGION: us-east-2
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Python (same version as the Lambda runtime)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"   # Lambda runtime python3.15 (labs/06-finops/terraform)
+
+      - name: Install pinned test requirements (boto3 + moto, private virtual environment)
+        run: |
+          python -m venv "$RUNNER_TEMP/janitor"
+          "$RUNNER_TEMP/janitor/bin/pip" install --quiet -r labs/06-finops/janitor/requirements-dev.txt
+          echo "$RUNNER_TEMP/janitor/bin" >> "$GITHUB_PATH"
+
+      - name: Janitor unit tests (report-only, safety rules, against moto)
+        run: |
+          python --version
+          python -m unittest discover -s labs/06-finops/janitor/tests -v
 
   plan:
     name: plan (${{ matrix.env }})
