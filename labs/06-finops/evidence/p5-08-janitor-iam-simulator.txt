@@ -1,0 +1,42 @@
+Lab 6 Phase 5 (5E): IAM policy simulator on the REAL janitor role (olaolu-aws-project-cost-janitor), 2026-12-14
+aws iam simulate-principal-policy, context aws:RequestedRegion; 32 of 32 as expected
+
+ACTION                             REGION      EXPECTED           RESULT
+ec2:DescribeVolumes                us-east-2   allowed            allowed
+ec2:DescribeVolumes                us-west-2   denied             explicitDeny
+ec2:DescribeAddresses              us-east-2   allowed            allowed
+ec2:DescribeAddresses              us-west-2   denied             explicitDeny
+ec2:DescribeInstances              us-east-2   allowed            allowed
+ec2:DescribeInstances              us-west-2   denied             explicitDeny
+ec2:DescribeSnapshots              us-east-2   allowed            allowed
+ec2:DescribeSnapshots              us-west-2   denied             explicitDeny
+ec2:DescribeImages                 us-east-2   allowed            allowed
+ec2:DescribeImages                 us-west-2   denied             explicitDeny
+logs:DescribeLogGroups             us-east-2   allowed            allowed
+logs:DescribeLogGroups             us-west-2   denied             explicitDeny
+tag:GetResources                   us-east-2   allowed            allowed
+tag:GetResources                   us-west-2   denied             explicitDeny
+sns:Publish (own topic)            us-east-2   allowed            allowed
+sns:Publish (other topic)          us-east-2   denied             implicitDeny
+logs:PutLogEvents (own group)      us-east-2   allowed            allowed
+ec2:DeleteVolume                   us-east-2   denied             implicitDeny
+ec2:ReleaseAddress                 us-east-2   denied             implicitDeny
+ec2:CreateTags                     us-east-2   denied             implicitDeny
+ec2:DeleteSnapshot                 us-east-2   denied             implicitDeny
+ec2:DeregisterImage                us-east-2   denied             implicitDeny
+ec2:StopInstances                  us-east-2   denied             implicitDeny
+ec2:TerminateInstances             us-east-2   denied             implicitDeny
+logs:PutRetentionPolicy            us-east-2   denied             implicitDeny
+logs:DeleteLogGroup                us-east-2   denied             implicitDeny
+logs:TagResource                   us-east-2   denied             implicitDeny
+tag:TagResources                   us-east-2   denied             implicitDeny
+iam:CreateRole                     us-east-2   denied             implicitDeny
+iam:PutRolePolicy                  us-east-2   denied             implicitDeny
+lambda:UpdateFunctionConfiguration us-east-2   denied             implicitDeny
+s3:GetObject                       us-east-2   denied             implicitDeny
+
+Other Regions show explicitDeny because the account-level Organizations policy denies them first (AllowedByOrganizations: false), as in Lab 1 (p5-07).
+The role's OWN Region condition, tested without that block (simulate-custom-policy with the role's policy):
+  ec2:DescribeVolumes us-east-2: allowed
+  ec2:DescribeVolumes us-west-2: implicitDeny
+=> two independent layers limit the role to us-east-2. No delete/release/tag/retention/IAM/Lambda/S3 permission at all (report-only, P5-5 as revised: read-only).

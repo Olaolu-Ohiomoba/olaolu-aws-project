@@ -1,0 +1,38 @@
+Lab 6 Phase 5 (5B): documentation and version check for the cost janitor, 2026-12-14
+====================================================================================
+
+1. IAM condition keys (AWS service authorization reference, machine-readable:
+   https://servicereference.us-east-1.amazonaws.com/v1/<service>/<service>.json; ec2.json modified 2026-12-09)
+   ec2:DeleteVolume     resource volume      -> aws:ResourceTag/${TagKey}, ec2:ResourceTag/${TagKey}; ec2:Region
+   ec2:ReleaseAddress   resource elastic-ip  -> aws:ResourceTag/${TagKey}, ec2:ResourceTag/${TagKey}; ec2:Region
+   ec2:CreateTags       volume, elastic-ip, snapshot, image, instance -> aws:ResourceTag/${TagKey};
+                        volume also aws:RequestTag/${TagKey}, aws:TagKeys; action keys ec2:CreateAction, ec2:Region
+   ec2:Describe{Volumes,Addresses,Snapshots,Images,Instances}  no resource (Resource "*"); ec2:Region
+   logs:PutRetentionPolicy  resource log-group -> aws:ResourceTag/${TagKey}
+   logs:TagResource         log-group -> aws:ResourceTag/${TagKey}; action keys aws:RequestTag/${TagKey}, aws:TagKeys
+   logs:DescribeLogGroups   no resource (Resource "*")
+   tag:GetResources         no resource (Resource "*")
+   => Phase 1 open item answered from the reference: delete/release can be limited to
+      Environment=dev; tagging can be limited to the key janitor:flagged. Still to prove with
+      the IAM policy simulator before clean-up is enabled (Phase 6).
+
+2. Lambda Python runtimes (https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html)
+   python3.15, python3.14, python3.13: Amazon Linux 2023, deprecation Jun 30, 2029 (newest: python3.15)
+   "All supported Lambda runtimes support both x86_64 and arm64 architectures."
+   SDK in the runtime: "depends on the runtime version and your AWS Region" (no versions listed).
+   "we recommend that you always include the SDK modules your code uses, along with any
+   dependencies, in your function's deployment package" ... "use the runtime-included SDK version
+   only when you can't include additional packages in your deployment."
+
+3. Versions on PyPI (2026-12-14): boto3 1.44.23 (2026-12-10), moto 5.2.7 (2026-12-07), both
+   requires_python >=3.10.
+
+4. EventBridge Scheduler (https://docs.aws.amazon.com/scheduler/latest/UserGuide/setting-up.html)
+   Execution role trusted by "scheduler.amazonaws.com", permission lambda:InvokeFunction
+   (docs example uses Resource "*"; this lab scopes it to the janitor function's ARN).
+
+5. SNS email (https://docs.aws.amazon.com/sns/latest/dg/sns-email-notifications.html)
+   "You must confirm the subscription before the email address can start to receive messages."
+   "Amazon SNS deletes all other unconfirmed subscriptions after 48 hours."
+
+6. Prices: checked with the Price List API on 2026-12-12 (p1-03); not re-queried (2 days old).

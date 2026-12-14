@@ -1,0 +1,23 @@
+Lab 6 Phase 5 (5E): janitor apply + read-back, 2026-12-14 (laptop, Olu's yes; account ID and email redacted)
+
+aws_cloudwatch_log_group.janitor: Creation complete after 1s [id=/aws/lambda/olaolu-aws-project-cost-janitor]
+aws_iam_role.janitor: Creation complete after 1s [id=olaolu-aws-project-cost-janitor]
+aws_iam_role.scheduler: Creation complete after 1s [id=olaolu-aws-project-cost-janitor-scheduler]
+aws_sns_topic.report: Creation complete after 1s [id=arn:aws:sns:us-east-2:<ACCOUNT_ID>:olaolu-aws-project-cost-janitor]
+aws_sns_topic_subscription.email: Creation complete after 0s [id=arn:aws:sns:us-east-2:<ACCOUNT_ID>:olaolu-aws-project-cost-janitor:5831b1a6-a980-49fb-be6b-92a1aea19bc0]
+aws_iam_role_policy.janitor: Creation complete after 0s [id=olaolu-aws-project-cost-janitor:report-only]
+aws_lambda_function.janitor: Creation complete after 17s [id=olaolu-aws-project-cost-janitor]
+aws_iam_role_policy.scheduler: Creation complete after 1s [id=olaolu-aws-project-cost-janitor-scheduler:invoke-janitor]
+aws_scheduler_schedule.daily: Creation complete after 1s [id=default/olaolu-aws-project-cost-janitor]
+Apply complete! Resources: 9 added, 0 changed, 0 destroyed.
+function_name = "olaolu-aws-project-cost-janitor"
+log_group = "/aws/lambda/olaolu-aws-project-cost-janitor"
+subscription_status = "PENDING: click the link in the AWS confirmation email (expires after 48 h)"
+
+Re-plan: No changes (exit 0).
+
+Read back from AWS:
+  Lambda: python3.15, arm64, janitor.handler, State Active, DRY_RUN=true, logs to /aws/lambda/olaolu-aws-project-cost-janitor, code 18,229,457 bytes
+  Schedule: ENABLED, cron(0 7 * * ? *), UTC, target = the janitor function
+  Log group retention: 14 days
+  Janitor role: 1 inline policy (report-only), 0 managed policies
