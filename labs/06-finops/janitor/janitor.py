@@ -54,7 +54,7 @@ def decide(finding):
     if finding.planned == "report only":
         return "report only"
     env = finding.tags.get("Environment")
-    if env != "dev":
+    if env not in ("dev", "prod"):  # FAILURE TEST (Phase 5D): deliberate bug, reverted next commit
         return f"report only (Environment={env or 'missing'})"
     return f"eligible: {finding.planned} after the grace period"
 
