@@ -1,0 +1,33 @@
+Lab 6 Phase 4 (4C): budgets applied from the laptop (envs/account), 2026-12-14T10:09:50Z
+
+--- Saved plan (redacted), summary
+  # aws_budgets_budget.alert_test will be created
+  # aws_budgets_budget.daily_tripwire will be created
+  # aws_budgets_budget.monthly will be updated in-place
+        # (12 unchanged attributes hidden)
+        # (3 unchanged blocks hidden)
+Plan: 2 to add, 1 to change, 0 to destroy.
+
+--- Apply started 2026-12-14T10:08:57Z; re-plan afterwards:
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.
+exit code: 0 (0 = No changes)
+
+--- aws budgets describe-budgets (name, period, limit USD)
+olaolu-aws-project-alert-test	MONTHLY	0.1
+olaolu-aws-project-daily-tripwire	DAILY	1.0
+olu's-aws-project-monthly	MONTHLY	10.0
+
+--- notifications: olu's-aws-project-monthly (type, threshold %, state)
+ACTUAL	100.0	OK
+ACTUAL	50.0	OK
+ACTUAL	80.0	OK
+FORECASTED	100.0	OK
+
+--- notifications: olaolu-aws-project-daily-tripwire (type, threshold %, state)
+ACTUAL	100.0	OK
+
+--- notifications: olaolu-aws-project-alert-test (type, threshold %, state)
+ACTUAL	50.0	ALARM
+
+Note: actual spend amounts deliberately not included (spend-wording rule).
