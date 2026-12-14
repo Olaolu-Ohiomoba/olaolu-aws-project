@@ -43,3 +43,7 @@ Every run writes its findings and actions to CloudWatch Logs and sends a summary
 2. **Delete on first detection.** Rejected: no time for a person to react to a mistake.
 3. **AWS Config rules with automatic remediation.** Deferred: more moving parts and per-evaluation cost; automatic remediation of security findings belongs to Lab 5.
 4. **A third-party "nuke" tool.** Rejected: designed to delete everything in an account; far too broad for a shared account.
+
+## Note (2026-12-14, Phase 5)
+
+Phase 5 builds the janitor **report-only**, and its role is narrower than layer 5 above: it can only read (plus write its own logs and publish its own report). Adding the `janitor:flagged` tag needs a write permission, so it moves to Phase 6 together with the grace period and the clean-up permissions, each proven with the IAM policy simulator first. The condition keys these layers need were confirmed in AWS's service authorization reference in Phase 5: `aws:ResourceTag/${TagKey}` on `ec2:DeleteVolume`, `ec2:ReleaseAddress` and `logs:PutRetentionPolicy`, and `aws:TagKeys` on `ec2:CreateTags` and `logs:TagResource` ([p5-01](../../evidence/p5-01-janitor-docs-check.txt)).

@@ -55,3 +55,6 @@ packer_cache/
 crash.log
 manifest.json
 *.pkrvars.hcl
+
+# Lab 6 janitor: Lambda package built by build.py (rebuilt before each plan, never committed)
+labs/06-finops/terraform/build/

@@ -1,0 +1,36 @@
+Lab 6 Phase 5 (5F): first real janitor run with planted waste, 2026-12-14 (account ID redacted)
+
+Planted 15:14:57 UTC (AWS CLI, Olu's yes):
+  A vol-08b8f9eefcd303f8e  1 GiB gp3, Environment=dev, Expiry=2026-12-13, 9 tags
+  B vol-0fcb3ed7abbfcfb26  1 GiB gp3, no tags
+  C /lab6/plant-no-retention  empty log group, no retention, Environment=dev, 8 tags
+
+Prediction (written before the run): 4 findings: A unattached eligible delete + A expired report only;
+  B unattached report only (Environment=missing); C eligible set retention; B NOT reported as missing tags (Tagging API limit).
+
+Invoked 15:15:27 UTC: aws lambda invoke -> StatusCode 200, FunctionError null
+Result: {"findings": 4, "coverage": "26/26"}
+
+Log (14 lines):
+  INIT_START Runtime Version: python:3.15.mainline.v75
+  [tls-profile] applied 'aws' -> /var/runtime/tls-profiles/commercial-2025.conf
+  START RequestId: d40fb450-5c60-46ce-980e-cb1e725a27cc Version: $LATEST
+  {"kind": "unattached-volume", "resource": "vol-08b8f9eefcd303f8e", "decision": "eligible: delete after the grace period"}
+  {"kind": "unattached-volume", "resource": "vol-0fcb3ed7abbfcfb26", "decision": "report only (Environment=missing)"}
+  {"kind": "log-group-no-retention", "resource": "/lab6/plant-no-retention", "decision": "eligible: set retention after the grace period"}
+  {"kind": "expired", "resource": "arn:aws:ec2:us-east-2:<ACCOUNT_ID>:volume/vol-08b8f9eefcd303f8e", "decision": "report only"}
+  END RequestId: d40fb450-5c60-46ce-980e-cb1e725a27cc
+  REPORT RequestId: d40fb450-5c60-46ce-980e-cb1e725a27cc
+  Duration: 8285.24 ms
+  Billed Duration: 8402 ms
+  Memory Size: 256 MB
+  Max Memory Used: 109 MB
+  Init Duration: 115.91 ms
+
+Result vs prediction: 4 of 4 match, including the predicted miss (B has no missing-tags line; coverage 26/26 does not count B).
+After the run (read-only check): both volumes still available with 9 and 0 tags; 0 janitor:* tags in the account; log group still no retention -> report-only confirmed on real AWS.
+Cost of the run: 8.4 s billed at 256 MB, 109 MB used.
+
+Plants removed 15:23:41 UTC (Olu's yes; delete-volume x2, delete-log-group). Leftover check right after:
+  volumes 0 | Elastic IPs 0 | instances 0 | own snapshots 0 | log groups: only /aws/lambda/olaolu-aws-project-cost-janitor (14 days)
+  Plants existed ~9 minutes (2 GiB gp3: a fraction of a cent).

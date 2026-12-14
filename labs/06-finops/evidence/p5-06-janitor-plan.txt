@@ -1,0 +1,351 @@
+data.aws_caller_identity.current: Reading...
+data.aws_caller_identity.current: Read complete after 0s [id=<ACCOUNT_ID>]
+data.aws_iam_policy_document.scheduler_trust: Reading...
+data.aws_iam_policy_document.lambda_trust: Reading...
+data.aws_iam_policy_document.scheduler_trust: Read complete after 0s [id=684100551]
+data.aws_iam_policy_document.lambda_trust: Read complete after 0s [id=14975026]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+ <= read (data resources)
+
+Terraform will perform the following actions:
+
+  # data.aws_iam_policy_document.janitor will be read during apply
+  # (config refers to values not yet known)
+ <= data "aws_iam_policy_document" "janitor" {
+      + id            = (known after apply)
+      + json          = (known after apply)
+      + minified_json = (known after apply)
+
+      + statement {
+          + actions   = [
+              + "ec2:DescribeAddresses",
+              + "ec2:DescribeImages",
+              + "ec2:DescribeInstances",
+              + "ec2:DescribeSnapshots",
+              + "ec2:DescribeVolumes",
+              + "logs:DescribeLogGroups",
+              + "tag:GetResources",
+            ]
+          + resources = [
+              + "*",
+            ]
+          + sid       = "ReadWasteCandidates"
+
+          + condition {
+              + test     = "StringEquals"
+              + values   = [
+                  + "us-east-2",
+                ]
+              + variable = "aws:RequestedRegion"
+            }
+        }
+      + statement {
+          + actions   = [
+              + "logs:ListTagsForResource",
+            ]
+          + resources = [
+              + "arn:aws:logs:us-east-2:<ACCOUNT_ID>:log-group:*",
+            ]
+          + sid       = "ReadLogGroupTags"
+        }
+      + statement {
+          + actions   = [
+              + "logs:CreateLogStream",
+              + "logs:PutLogEvents",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "WriteOwnLogs"
+        }
+      + statement {
+          + actions   = [
+              + "sns:Publish",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "PublishReport"
+        }
+    }
+
+  # aws_cloudwatch_log_group.janitor will be created
+  + resource "aws_cloudwatch_log_group" "janitor" {
+      + arn                         = (known after apply)
+      + deletion_protection_enabled = (known after apply)
+      + id                          = (known after apply)
+      + log_group_class             = (known after apply)
+      + name                        = "/aws/lambda/olaolu-aws-project-cost-janitor"
+      + name_prefix                 = (known after apply)
+      + region                      = "us-east-2"
+      + retention_in_days           = 14
+      + skip_destroy                = false
+      + tags_all                    = {
+          + "CostCenter"  = "portfolio-labs"
+          + "Environment" = "shared"
+          + "Expiry"      = "permanent"
+          + "Lab"         = "06-finops"
+          + "ManagedBy"   = "terraform"
+          + "Owner"       = "Olaolu-Ohiomoba"
+          + "Project"     = "olaolu-aws-project"
+          + "Repository"  = "Olaolu-Ohiomoba/olaolu-aws-project"
+        }
+    }
+
+  # aws_iam_role.janitor will be created
+  + resource "aws_iam_role" "janitor" {
+      + arn                   = (known after apply)
+      + assume_role_policy    = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "sts:AssumeRole"
+                      + Condition = {
+                          + StringEquals = {
+                              + "aws:SourceAccount" = "<ACCOUNT_ID>"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + Service = "lambda.amazonaws.com"
+                        }
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + create_date           = (known after apply)
+      + description           = "Lab 6 cost janitor (report-only): read EC2/Logs/tags, publish the report"
+      + force_detach_policies = false
+      + id                    = (known after apply)
+      + managed_policy_arns   = (known after apply)
+      + max_session_duration  = 3600
+      + name                  = "olaolu-aws-project-cost-janitor"
+      + name_prefix           = (known after apply)
+      + path                  = "/"
+      + tags_all              = {
+          + "CostCenter"  = "portfolio-labs"
+          + "Environment" = "shared"
+          + "Expiry"      = "permanent"
+          + "Lab"         = "06-finops"
+          + "ManagedBy"   = "terraform"
+          + "Owner"       = "Olaolu-Ohiomoba"
+          + "Project"     = "olaolu-aws-project"
+          + "Repository"  = "Olaolu-Ohiomoba/olaolu-aws-project"
+        }
+      + unique_id             = (known after apply)
+
+      + inline_policy (known after apply)
+    }
+
+  # aws_iam_role.scheduler will be created
+  + resource "aws_iam_role" "scheduler" {
+      + arn                   = (known after apply)
+      + assume_role_policy    = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "sts:AssumeRole"
+                      + Condition = {
+                          + StringEquals = {
+                              + "aws:SourceAccount" = "<ACCOUNT_ID>"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + Service = "scheduler.amazonaws.com"
+                        }
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + create_date           = (known after apply)
+      + description           = "Lets EventBridge Scheduler invoke the Lab 6 cost janitor (and nothing else)"
+      + force_detach_policies = false
+      + id                    = (known after apply)
+      + managed_policy_arns   = (known after apply)
+      + max_session_duration  = 3600
+      + name                  = "olaolu-aws-project-cost-janitor-scheduler"
+      + name_prefix           = (known after apply)
+      + path                  = "/"
+      + tags_all              = {
+          + "CostCenter"  = "portfolio-labs"
+          + "Environment" = "shared"
+          + "Expiry"      = "permanent"
+          + "Lab"         = "06-finops"
+          + "ManagedBy"   = "terraform"
+          + "Owner"       = "Olaolu-Ohiomoba"
+          + "Project"     = "olaolu-aws-project"
+          + "Repository"  = "Olaolu-Ohiomoba/olaolu-aws-project"
+        }
+      + unique_id             = (known after apply)
+
+      + inline_policy (known after apply)
+    }
+
+  # aws_iam_role_policy.janitor will be created
+  + resource "aws_iam_role_policy" "janitor" {
+      + id          = (known after apply)
+      + name        = "report-only"
+      + name_prefix = (known after apply)
+      + policy      = (known after apply)
+      + role        = (known after apply)
+    }
+
+  # aws_iam_role_policy.scheduler will be created
+  + resource "aws_iam_role_policy" "scheduler" {
+      + id          = (known after apply)
+      + name        = "invoke-janitor"
+      + name_prefix = (known after apply)
+      + policy      = (known after apply)
+      + role        = (known after apply)
+    }
+
+  # aws_lambda_function.janitor will be created
+  + resource "aws_lambda_function" "janitor" {
+      + architectures                  = [
+          + "arm64",
+        ]
+      + arn                            = (known after apply)
+      + code_sha256                    = (known after apply)
+      + description                    = "Lab 6 cost janitor: daily waste + tag report, REPORT-ONLY (Phase 5)"
+      + filename                       = "build/janitor.zip"
+      + function_name                  = "olaolu-aws-project-cost-janitor"
+      + handler                        = "janitor.handler"
+      + id                             = (known after apply)
+      + invoke_arn                     = (known after apply)
+      + last_modified                  = (known after apply)
+      + memory_size                    = 256
+      + package_type                   = "Zip"
+      + publish                        = false
+      + qualified_arn                  = (known after apply)
+      + qualified_invoke_arn           = (known after apply)
+      + region                         = "us-east-2"
+      + reserved_concurrent_executions = -1
+      + response_streaming_invoke_arn  = (known after apply)
+      + role                           = (known after apply)
+      + runtime                        = "python3.15"
+      + signing_job_arn                = (known after apply)
+      + signing_profile_version_arn    = (known after apply)
+      + skip_destroy                   = false
+      + source_code_hash               = "vWRrFSL5D5z1CXb5Vl5lpsFPLOfwcE+CTs4qIL80qkU="
+      + source_code_size               = (known after apply)
+      + tags_all                       = {
+          + "CostCenter"  = "portfolio-labs"
+          + "Environment" = "shared"
+          + "Expiry"      = "permanent"
+          + "Lab"         = "06-finops"
+          + "ManagedBy"   = "terraform"
+          + "Owner"       = "Olaolu-Ohiomoba"
+          + "Project"     = "olaolu-aws-project"
+          + "Repository"  = "Olaolu-Ohiomoba/olaolu-aws-project"
+        }
+      + timeout                        = 120
+      + version                        = (known after apply)
+
+      + environment {
+          + variables = (known after apply)
+        }
+
+      + ephemeral_storage (known after apply)
+
+      + logging_config {
+          + log_format = "Text"
+          + log_group  = "/aws/lambda/olaolu-aws-project-cost-janitor"
+        }
+
+      + tracing_config (known after apply)
+    }
+
+  # aws_scheduler_schedule.daily will be created
+  + resource "aws_scheduler_schedule" "daily" {
+      + action_after_completion      = (known after apply)
+      + arn                          = (known after apply)
+      + description                  = "Daily cost janitor report (Lab 6)"
+      + group_name                   = (known after apply)
+      + id                           = (known after apply)
+      + name                         = "olaolu-aws-project-cost-janitor"
+      + name_prefix                  = (known after apply)
+      + region                       = "us-east-2"
+      + schedule_expression          = "cron(0 7 * * ? *)"
+      + schedule_expression_timezone = "UTC"
+      + state                        = "ENABLED"
+
+      + flexible_time_window {
+          + mode = "OFF"
+        }
+
+      + target {
+          + arn      = (known after apply)
+          + role_arn = (known after apply)
+
+          + retry_policy {
+              + maximum_event_age_in_seconds = 86400
+              + maximum_retry_attempts       = 1
+            }
+        }
+    }
+
+  # aws_sns_topic.report will be created
+  + resource "aws_sns_topic" "report" {
+      + arn                         = (known after apply)
+      + beginning_archive_time      = (known after apply)
+      + content_based_deduplication = false
+      + fifo_throughput_scope       = (known after apply)
+      + fifo_topic                  = false
+      + id                          = (known after apply)
+      + kms_master_key_id           = "alias/aws/sns"
+      + maximum_message_size        = (known after apply)
+      + name                        = "olaolu-aws-project-cost-janitor"
+      + name_prefix                 = (known after apply)
+      + owner                       = (known after apply)
+      + policy                      = (known after apply)
+      + region                      = "us-east-2"
+      + signature_version           = (known after apply)
+      + tags_all                    = {
+          + "CostCenter"  = "portfolio-labs"
+          + "Environment" = "shared"
+          + "Expiry"      = "permanent"
+          + "Lab"         = "06-finops"
+          + "ManagedBy"   = "terraform"
+          + "Owner"       = "Olaolu-Ohiomoba"
+          + "Project"     = "olaolu-aws-project"
+          + "Repository"  = "Olaolu-Ohiomoba/olaolu-aws-project"
+        }
+      + tracing_config              = (known after apply)
+    }
+
+  # aws_sns_topic_subscription.email will be created
+  + resource "aws_sns_topic_subscription" "email" {
+      + arn                             = (known after apply)
+      + confirmation_timeout_in_minutes = 1
+      + confirmation_was_authenticated  = (known after apply)
+      + endpoint                        = "<EMAIL>"
+      + endpoint_auto_confirms          = false
+      + filter_policy_scope             = (known after apply)
+      + id                              = (known after apply)
+      + owner_id                        = (known after apply)
+      + pending_confirmation            = (known after apply)
+      + protocol                        = "email"
+      + raw_message_delivery            = false
+      + region                          = "us-east-2"
+      + topic_arn                       = (known after apply)
+    }
+
+Plan: 9 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + function_name       = "olaolu-aws-project-cost-janitor"
+  + log_group           = "/aws/lambda/olaolu-aws-project-cost-janitor"
+  + subscription_status = (known after apply)
+
+─────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to: tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "tfplan"

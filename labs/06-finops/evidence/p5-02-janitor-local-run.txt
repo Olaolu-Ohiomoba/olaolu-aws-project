@@ -1,0 +1,13 @@
+Lab 6 Phase 5 (5C): first janitor run from the laptop against the real account, 2026-12-14 (read-only; no SNS, nothing changed)
+Command: cd labs/06-finops/janitor && AWS_REGION=us-east-2 python janitor.py   (venv: boto3 1.44.23 + botocore[crt] for aws login)
+
+Cost janitor report, us-east-2, 2026-12-14 14:00 UTC (REPORT-ONLY: nothing was changed)
+Findings: 0. Tag coverage: 21 of 21 resources carry all 8 required tags.
+
+No waste found.
+
+Independent cross-check (AWS CLI, read-only, same minute):
+  volumes 0 | Elastic IPs 0 | instances 0 | own snapshots 0 | own images 0 | log groups 0
+  Tagging API: 22 resources = 21 counted + 1 ssm:session (ignored by design, P5-1)
+  -> report matches the account: nothing to find today (Lab 2 fully cleaned up 2026-12-10).
+  Not visible to the Tagging API: IAM roles/OIDC provider (global) and the 2 budgets (known limit, Phase 2).

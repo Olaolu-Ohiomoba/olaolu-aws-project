@@ -1,13 +1,13 @@
 # Lab 6: FinOps: Cost Guardrails and a Cost Janitor
 
-> **Status: in progress (started 2026-12-12).** Phases 1 (design), 2 (tag standard and CI tag rule), 3 (cost estimate on pull requests) and 4 (budget alerts and a daily tripwire) complete; Phase 5 (cost janitor) next. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
+> **Status: in progress (started 2026-12-12).** Phases 1 (design), 2 (tag standard and CI tag rule), 3 (cost estimate on pull requests), 4 (budget alerts and a daily tripwire) and 5 (cost janitor, report-only) complete; Phase 6 (planted-waste drill and dev-only clean-up) next. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
 
 - **Problem:** cloud spend that nobody notices and nobody owns until the bill arrives: forgotten resources keep billing, untagged resources cannot be traced to an owner, and budget alerts arrive late and do nothing.
 - **What this lab builds (planned):** a tag standard (`CostCenter`, `Expiry`) enforced by a policy-as-code rule in CI, applied to Lab 1 as well; a cost estimate on every pull request; earlier budget alerts; and a **cost janitor**, a scheduled Python (boto3) Lambda function that finds waste and untagged resources, emails a report and, for dev resources only, cleans up after a grace period.
-- **Results so far (lab measurements):** tag coverage of the resources AWS can list went from **0 of 22 to 21 of 22** (the last is an AWS-made session record); every Terraform root now carries 8 required tags, and a pull request that drops one cannot merge (Phase 2). Every pull request now gets a cost comment: a one-word instance-type change showed as **+$25 a month** before merge (Phase 3). Budget alerts now start at 50%, and a **$1-a-day tripwire** reports a forgotten resource within about a day instead of after 2; the alert email path was proven with a test budget (Phase 4).
+- **Results so far (lab measurements):** tag coverage of the resources AWS can list went from **0 of 22 to 21 of 22** (the last is an AWS-made session record); every Terraform root now carries 8 required tags, and a pull request that drops one cannot merge (Phase 2). Every pull request now gets a cost comment: a one-word instance-type change showed as **+$25 a month** before merge (Phase 3). Budget alerts now start at 50%, and a **$1-a-day tripwire** reports a forgotten resource within about a day instead of after 2; the alert email path was proven with a test budget (Phase 4). A **cost janitor** now runs every day in Lambda, report-only: in its first real run it found **4 of 4** planted waste findings exactly as predicted, changed nothing, and emailed a redacted report; its role can only read, proven by 32 IAM simulator tests (Phase 5).
 
 ## 2. Why this lab: the problem and the evidence
 
@@ -24,7 +24,7 @@ Requirements:
 
 ## 3. Architecture
 
-*Planned design; updated as built.*
+*Built through Phase 5 (report-only); the clean-up arrow is Phase 6.*
 
 ```mermaid
 flowchart TB
@@ -39,7 +39,7 @@ flowchart TB
     subgraph aws["AWS account, us-east-2"]
         sched[EventBridge Scheduler<br/>once a day] --> lambda[Cost janitor<br/>Lambda, Python 3.15, arm64]
         lambda -->|read| apis[EC2, CloudWatch Logs,<br/>Resource Groups Tagging API]
-        lambda -->|"clean up: Environment=dev only,<br/>after 2 runs, not janitor:keep"| waste[(Waste:<br/>volumes, Elastic IPs,<br/>log groups without retention)]
+        lambda -.->|"Phase 6, planned: clean up Environment=dev only,<br/>after 2 runs, not janitor:keep"| waste[(Waste:<br/>volumes, Elastic IPs,<br/>log groups without retention)]
         lambda --> sns[SNS topic] -->|daily report| mail([Email])
         lambda --> logs[Log group<br/>14-day retention]
         trail[CloudTrail<br/>from Lab 1] -.->|records every change| waste
@@ -75,7 +75,7 @@ flowchart TB
 | 2 | Tag standard and CI tag rule; Lab 1 retrofit; tag coverage before and after | Complete (2026-12-12) |
 | 3 | Cost estimate on pull requests (Infracost) | Complete (2026-12-13) |
 | 4 | Budget alerts and a daily tripwire | Complete (2026-12-14) |
-| 5 | Cost janitor in report-only mode, with tests and IAM proof | Planned |
+| 5 | Cost janitor in report-only mode, with tests and IAM proof | Complete (2026-12-14) |
 | 6 | Planted-waste drill: detection, then dev-only clean-up | Planned |
 | 7 | Wrap-up: README, controls, cost, cleanup | Planned |
 
@@ -193,6 +193,43 @@ No AWS resources were created in this phase.
 
 No billable resources were created in this phase; budgets and their alerts are free.
 
+### Phase 5: cost janitor, report-only
+
+**Goal:** find waste and untagged resources automatically, every day, and report them, without changing anything yet. Clean-up is Phase 6.
+
+**Design re-checked before building** (decisions P5-1 to P5-8):
+- The janitor is still the core: the Phase 4 tripwire never sees waste under $1 a day (an idle Elastic IP is about $0.12). ADR-001 (laptop apply) and ADR-003 (safety model) still hold.
+- **New finding type:** snapshots and AMIs older than 14 days, report only. This account's own history: Lab 2 kept 2 images and their snapshots for days.
+- **Corrected belief:** `botocore[crt]` is only needed on the laptop (for `aws login`), not in Lambda. And AWS recommends bundling the SDK rather than using the runtime's copy, whose version "depends on the runtime version and your AWS Region". So pinned boto3 is packaged with the function (P5-8). Rejected alternative: the runtime's boto3, which can change under the code and differ from what the tests used.
+- **Role narrowed:** the function's role can only read. Adding the `janitor:flagged` tag moves to Phase 6 with the grace period, because report-only code writes nothing (stricter than ADR-003's single step; [ADR-003](docs/adr/ADR-003-janitor-safety-model.md) note added).
+- **Grace-period memory** will be a tag on the resource. Rejected alternative: a state file or table, which means more resources and permissions, and the marker isn't visible on the resource itself.
+
+| Part | What was done | Result |
+| --- | --- | --- |
+| 5-A | Design (above); decisions P5-1 to P5-8 | Agreed |
+| 5-B | Documentation and versions re-checked ([p5-01](evidence/p5-01-janitor-docs-check.txt)), including AWS's machine-readable permissions reference | The Phase 1 open item is answered: `ec2:DeleteVolume` and `ec2:ReleaseAddress` support `aws:ResourceTag/…`, and tagging supports `aws:TagKeys`, so ADR-003's IAM layer is possible (proof with the simulator in Phase 6). `python3.15` newest (arm64 supported); boto3 1.44.23, moto 5.2.7; unconfirmed SNS email subscriptions are deleted after 48 hours |
+| 5-C | [`janitor/janitor.py`](janitor/janitor.py): 7 read-only finders; `decide()` writes ADR-003 down once (only `Environment=dev`, never `janitor:keep`, only volume/address/log-retention actions, everything else report-only); report with account IDs redacted; the Lambda entry point refuses to run unless `DRY_RUN=true`. 11 tests against **moto** (fake AWS in memory) in [`janitor/tests/`](janitor/tests/test_janitor.py) | 11/11. **Can they fail?** Three deliberate bugs on a scratch copy (prod treated as eligible; a run that writes a tag; `ssm:session` not ignored) were each caught by the right test. First run from the laptop against the real account: **0 findings**, coverage 21 of 21, matching an independent CLI check ([p5-02](evidence/p5-02-janitor-local-run.txt)) |
+| 5-D | New CI job `lab6-checks`: Python **3.15** (same as Lambda; `actions/setup-python` pinned by commit), pinned boto3 + moto, no AWS credentials. Pull request #35 | 9 checks green ([p5-03](evidence/p5-03-pr-checks.png)). **Failure test:** a commit making prod "eligible" turned only `lab6-checks` red (`test_prod_and_keep_are_never_eligible`) ([p5-04](evidence/p5-04-lab6-checks-failed.png), [p5-04b](evidence/p5-04b-lab6-checks-failed.png)); reverted, green again ([p5-05](evidence/p5-05-lab6-checks-green-again.png)) |
+| 5-E | Terraform root [`terraform/`](terraform/) (state `lab6/terraform.tfstate`, laptop apply): log group (14 days), SNS topic + email subscription, read-only role, Lambda (`python3.15`, arm64, `DRY_RUN=true`), scheduler role (may invoke **only** this function) and a daily schedule at 07:00 UTC. [`build.py`](terraform/build.py) packages the code with pinned boto3; **rebuilt, the zip is byte-identical** (18.2 MB). Checkov 70 passed, 0 failed, 9 skipped with written reasons; tag rule 10/10. Saved plan 9 to add ([p5-06](evidence/p5-06-janitor-plan.txt)), applied after review | Re-plan "No changes"; settings read back from AWS ([p5-07](evidence/p5-07-janitor-apply.txt)). **IAM simulator on the real role: 32 of 32 as expected**: 7 reads allowed in us-east-2 and denied elsewhere; publish and log only to its own topic and group; every delete, release, tag, retention, IAM, Lambda and S3 action denied ([p5-08](evidence/p5-08-janitor-iam-simulator.txt)). Infracost: `lab6-janitor` **+$0.00 a month** ([p5-12](evidence/p5-12-infracost-lab6.png)) |
+| 5-F | Planted known waste with the CLI (a dev volume with `Expiry` yesterday, an untagged volume, an empty log group without retention), wrote down the expected report, invoked the function once, then removed the plants | **4 of 4 findings as predicted**, including the predicted miss (below). Status 200 in 8.4 s; nothing changed in AWS (0 `janitor:*` tags, no retention set). Email received with account IDs already redacted by the code ([p5-10](evidence/p5-10-janitor-first-run.txt), [p5-11](evidence/p5-11-janitor-report-email.png)). Plants removed after about 9 minutes; leftover check clean |
+
+**Problems and findings in Phase 5:**
+
+| Problem / finding | Cause | Fix / lesson |
+| --- | --- | --- |
+| A test failed creating a volume "with no tags" | AWS rejects an **empty** tag list in a create request | Send no tag specification at all for the untagged case |
+| A snapshot test counted 1,352 snapshots instead of 1 | moto pre-loads public sample snapshots | Tests check by resource ID, never by count |
+| The laptop run failed with `No module named 'tag_coverage'` | Python's isolated mode (`-I`) drops the script's own folder from the import path | Run our own code without `-I`; the Lambda package puts both files in its root |
+| CI ran Python 3.15.3 once and 3.15.2 the next time | `python-version: "3.15"` takes whichever patch release the runner has cached | Accepted: Lambda also chooses its own 3.15 patch release |
+| An untagged volume was **not** reported as missing tags (predicted before the run) | The Tagging API lists only resources that have, or once had, a tag | Still caught as waste by the volume finder. An untagged resource that is not waste would be invisible to the tag report: per-service tag checks are a possible improvement |
+| Other Regions showed **explicit** deny in the simulator, not the implicit deny the role gives | The account-level Organizations policy denies other Regions first | The role's own Region condition tested separately (policy only): allowed in us-east-2, implicit deny in us-west-2. Two independent layers |
+| My first expectation was that the real account had log groups without retention | It had no log groups at all | A guess is not a finding; the CLI cross-check showed it |
+| P5-5 said "read and flag-tag", but the code built in 5-C writes no tag | I moved the flag to Phase 6 while coding and did not raise it until 5-E | Role built read-only (agreed); lesson: raise a design change when it happens |
+
+**Known limits:** report-only, so the janitor saves nothing on its own yet (Phase 6). The report wording says "Phase 6 would:"; it will be changed with the Phase 6 code rather than with an extra apply now. Boto3 and botocore are pinned exactly, but 5 small libraries they depend on are only bounded by boto3's version ranges. The Tagging API blind spot above. One email address receives the report.
+
+Billable resources: the janitor itself (about $0 a month: 1 run of about 8.5 s a day, a few KB of logs) and the planted volumes for about 9 minutes (a fraction of a cent).
+
 ## 7. Testing and validation
 
 | Test | Expected | Actual | Evidence |
@@ -209,7 +246,15 @@ No billable resources were created in this phase; budgets and their alerts are f
 | Budgets after the change | monthly 50/80/100% actual + 100% forecast; daily $1 at 100%; test budget removed | as expected; re-plans "No changes" | [p4-04](evidence/p4-04-budgets-console.png), [p4-05](evidence/p4-05-test-budget-removed.txt) |
 | Cost comment on a pull request with no priced change | no cost change | "3 projects have no cost estimate changes" | [p4-07b](evidence/p4-07b-infracost-comment-text.txt) |
 
-*Planned:* janitor unit tests against mocked AWS in CI; the janitor's first report checked against what actually exists; IAM tag conditions proven with the policy simulator.
+| Janitor unit tests against moto, in CI on Python 3.15 | all pass | 11/11 | [tests](janitor/tests/test_janitor.py), [p5-03](evidence/p5-03-pr-checks.png) |
+| The same tests with 3 deliberate bugs (scratch copy) | each caught | 3 of 3, each by the right test | Phase 5-C |
+| A commit making prod "eligible" for clean-up | `lab6-checks` red, all other checks green | as expected; green again after the revert | [p5-04](evidence/p5-04-lab6-checks-failed.png), [p5-04b](evidence/p5-04b-lab6-checks-failed.png), [p5-05](evidence/p5-05-lab6-checks-green-again.png) |
+| The janitor's Lambda package rebuilt | byte-identical zip | same SHA-256 | Phase 5-E |
+| Janitor role in the IAM simulator | reads allowed only in us-east-2; every change denied | 32 of 32; the role's Region condition also tested alone | [p5-08](evidence/p5-08-janitor-iam-simulator.txt) |
+| First real run, empty account | no findings, matching a CLI check | 0 findings, coverage 21 of 21 | [p5-02](evidence/p5-02-janitor-local-run.txt) |
+| First Lambda run with 3 planted items | 4 findings written down beforehand; nothing changed; email | 4 of 4; nothing changed; email received, redacted | [p5-10](evidence/p5-10-janitor-first-run.txt), [p5-11](evidence/p5-11-janitor-report-email.png) |
+
+*Planned (Phase 6):* clean-up conditions proven with the simulator; the planted-waste drill with a resource that must be left alone.
 
 ## 8. Failure and recovery
 
@@ -217,7 +262,8 @@ No billable resources were created in this phase; budgets and their alerts are f
 
 ## 9. Security considerations
 
-*Planned:* the janitor's role can read broadly but delete only resources tagged `Environment=dev`; report-only by default; every action recorded by CloudTrail; no credentials or tokens stored in AWS for reporting.
+**Built (Phase 5):** the janitor's role can only read (EC2, CloudWatch Logs and the Tagging API, in us-east-2), write its own logs and publish to its own topic; 32 simulator tests prove it. Two layers keep it in one Region: its own condition and the account-level Organizations policy. The code refuses to run unless `DRY_RUN=true`. The scheduler's role may invoke only the janitor, not any function (AWS's example allows all). Both roles trust their AWS service only for this account (`aws:SourceAccount`). No credentials or tokens are stored: the report goes by SNS, and the email address stays in a git-ignored file. The report redacts account IDs itself. Lambda's package carries pinned, reviewed code; CI tests it on the same Python version.
+*Planned (Phase 6):* delete and release permissions only for resources tagged `Environment=dev`; tagging only with the `janitor:flagged` key; every action recorded by CloudTrail.
 
 ## 10. Controls and compliance
 
@@ -233,7 +279,12 @@ Implements controls aligned to NIST SP 800-53 Rev. 5 (IDs checked against the OS
 | An external service is used with limits: no AWS credentials, a CI-only token with an expiry, image pinned by digest, not able to block merges, data sent documented | SA-9 External System Services | 3 | p3-01, p3-02, p3-03, p3-04 |
 | Spend is monitored against defined limits (monthly 50/80/100% and forecast; $1 a day), with alerts proven to arrive | CA-7 Continuous Monitoring (spend as an organisation-defined metric) | 4 | p4-02, p4-03, p4-04, p4-05 |
 
-*Planned:* janitor controls (Phases 5 and 6).
+| Whether what exists still meets the tag and expiry standard is checked automatically every day | CM-8(2) Automated Maintenance | 5 | p5-02, p5-10, p5-11 |
+| Waste (unattached volumes, idle IPs, logs kept forever, old images, long-stopped servers) is monitored daily and reported | CA-7 Continuous Monitoring (waste as an organisation-defined metric) | 5 | p5-10, p5-11 |
+| The janitor and its scheduler get only the access they need, proven with the IAM simulator | AC-6 Least Privilege | 5 | p5-08 |
+| The janitor's safety rules are tested in CI, and the test is shown to fail on a dangerous change | SA-11 Developer Testing and Evaluation | 5 | p5-03, p5-04, p5-04b, p5-05 |
+
+*Planned:* clean-up controls (Phase 6).
 
 ## 11. Cost by design
 
@@ -241,12 +292,12 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 
 | Item | Price | Lab use | Estimate |
 | --- | --- | --- | --- |
-| Lambda (arm64) | $0.20 per million requests; $0.0000133334 per GB-second | 1 run a day, about 10 s at 256 MB | under $0.01 per month |
+| Lambda (arm64) | $0.20 per million requests; $0.0000133334 per GB-second | 1 run a day, 8.4 s at 256 MB (measured) | under $0.01 per month; Infracost: $0.00 |
 | EventBridge Scheduler | 14 million invocations per month free, then $1.00 per million | 30 a month | $0 |
 | SNS email | first 1,000 per month free, then $2.00 per 100,000 | about 30 a month | $0 |
 | CloudWatch Logs | $0.50 per GB ingested; $0.03 per GB-month stored | a few KB a day, 14-day retention | under $0.01 per month |
 | AWS Budgets alerts | free (budgets without actions) | 4 alerts on the monthly budget, 1 on the daily budget; a test budget for 20 minutes | $0 |
-| Planted gp3 volume | $0.08 per GB-month | 1 GB for about 2 days | about $0.01 |
+| Planted gp3 volumes | $0.08 per GB-month | Phase 5: 2 × 1 GB for about 9 minutes; Phase 6: 1 GB for about 2 days | a fraction of a cent; about $0.01 |
 | Planted idle Elastic IP | $0.005 per hour | about 48 hours | about $0.24 |
 
 | Infracost CI/CD | free tier, 1,000 runs a month | one run per pull request push | $0 |
@@ -257,7 +308,7 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 
 ## 12. Cleanup
 
-*Planned:* planted resources removed and checked after the drill; at the end of the lab, keep or destroy the janitor (decided in Phase 7), then `terraform state list` empty and a leftover check.
+**Phase 5:** the 3 planted items were removed about 9 minutes after creation; a leftover check found 0 volumes, Elastic IPs, instances and snapshots, and only the janitor's own log group ([p5-10](evidence/p5-10-janitor-first-run.txt)). *Planned:* planted resources removed and checked after the Phase 6 drill; at the end of the lab, keep or destroy the janitor (decided in Phase 7), then `terraform state list` empty and a leftover check.
 
 ## 13. Results: before and after
 
@@ -270,6 +321,8 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 | First budget warning | at 85% of $10 | at 50% of $10, plus any day over $1 |
 | Time to hear about a forgotten Lab 2 (about $2.50 a day), from documented Budgets timing | about 3 days (85% of $10) | about 8–24 hours (daily tripwire) |
 | Budget alert email path tested | never | proven (test budget, email received) |
+| Waste found automatically | never (a manual 15-category check after each Lab 2 session) | every day at 07:00 UTC; first real run found 4 of 4 planted findings |
+| Janitor role's permission to change anything | (did not exist) | none: 32 of 32 simulator tests as expected |
 
 *More rows from later phases.*
 
@@ -284,6 +337,9 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 - **A cost tool is an estimate, not a bill.** Infracost matched list prices line by line but left out public IPv4, about 10% of Lab 2.
 - **Re-check an earlier decision against the problem, not only against what was agreed.** Monthly percentage alerts were the standard pattern; this lab's spend is bursty, so a daily tripwire fits better (Phase 4).
 - **An alert that has never fired is an assumption.** A 20-minute test budget proved the email path end to end.
+- **An empty result proves little.** The janitor's first real run found nothing, which was true; only planted waste, with the expected report written down first, showed that it detects anything (Phase 5).
+- **Predict the blind spot, then watch for it.** The untagged volume was missing from the tag report exactly as predicted; knowing a tool's limit in advance turns it from a surprise into a documented gap.
+- **Tests that only pass are half a test.** Three deliberate bugs and a red CI run showed the janitor's tests can fail on the things that matter.
 
 ## 15. Next
 
