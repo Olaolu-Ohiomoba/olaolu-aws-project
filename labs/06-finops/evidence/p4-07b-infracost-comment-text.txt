@@ -1,0 +1,13 @@
+Lab 6 Phase 4 (4E): Infracost comment on PR #34, read via the public GitHub API 2026-12-14
+(valid-at=2026-12-14T10:36:35Z). "Estimate details" section, verbatim:
+
+3 projects have no cost estimate changes.
+51 cloud resources were detected:
+  39 were estimated
+  33 were free
+  10 are not supported yet: 8 x aws_subnet, 2 x aws_vpc
+
+Meaning: with infracost.yml now on main, the base and the pull request are priced the same
+way, so the comment no longer treats Lab 2 as "added" (Phase 3 first-PR effect confirmed).
+The budget change is in envs/account, which is not an Infracost project (laptop-only root),
+and budgets are free. Subnets and VPCs are free in AWS, so "not supported" does not hide cost.

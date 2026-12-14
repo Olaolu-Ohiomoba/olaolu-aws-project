@@ -1,13 +1,13 @@
 # Lab 6: FinOps: Cost Guardrails and a Cost Janitor
 
-> **Status: in progress (started 2026-12-12).** Phases 1 (design), 2 (tag standard and CI tag rule) and 3 (cost estimate on pull requests) complete; Phase 4 (budget alerts) next. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
+> **Status: in progress (started 2026-12-12).** Phases 1 (design), 2 (tag standard and CI tag rule), 3 (cost estimate on pull requests) and 4 (budget alerts and a daily tripwire) complete; Phase 5 (cost janitor) next. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
 
 - **Problem:** cloud spend that nobody notices and nobody owns until the bill arrives: forgotten resources keep billing, untagged resources cannot be traced to an owner, and budget alerts arrive late and do nothing.
 - **What this lab builds (planned):** a tag standard (`CostCenter`, `Expiry`) enforced by a policy-as-code rule in CI, applied to Lab 1 as well; a cost estimate on every pull request; earlier budget alerts; and a **cost janitor**, a scheduled Python (boto3) Lambda function that finds waste and untagged resources, emails a report and, for dev resources only, cleans up after a grace period.
-- **Results so far (lab measurements):** tag coverage of the resources AWS can list went from **0 of 22 to 21 of 22** (the last is an AWS-made session record); every Terraform root now carries 8 required tags, and a pull request that drops one cannot merge (Phase 2). Every pull request now gets a cost comment: a one-word instance-type change showed as **+$25 a month** before merge (Phase 3).
+- **Results so far (lab measurements):** tag coverage of the resources AWS can list went from **0 of 22 to 21 of 22** (the last is an AWS-made session record); every Terraform root now carries 8 required tags, and a pull request that drops one cannot merge (Phase 2). Every pull request now gets a cost comment: a one-word instance-type change showed as **+$25 a month** before merge (Phase 3). Budget alerts now start at 50%, and a **$1-a-day tripwire** reports a forgotten resource within about a day instead of after 2; the alert email path was proven with a test budget (Phase 4).
 
 ## 2. Why this lab: the problem and the evidence
 
@@ -43,7 +43,8 @@ flowchart TB
         lambda --> sns[SNS topic] -->|daily report| mail([Email])
         lambda --> logs[Log group<br/>14-day retention]
         trail[CloudTrail<br/>from Lab 1] -.->|records every change| waste
-        budget[Budget from Lab 1<br/>50%, 80% actual, 100% forecast] --> mail
+        budget[Budget from Lab 1<br/>50%, 80%, 100% actual, 100% forecast] --> mail
+        daily[Daily tripwire budget<br/>$1 a day] --> mail
     end
 ```
 
@@ -57,7 +58,7 @@ flowchart TB
 | D4 | Tag enforcement | Our own policy-as-code rule, run in CI without AWS credentials; tool chosen after a test of how it reads provider `default_tags` | Writing a rule, not only using built-in ones; no plan-role change. See [ADR-002](docs/adr/ADR-002-custom-tag-rule-in-ci.md) |
 | D5 | Janitor safety | Report-only by default; clean-up only for `Environment=dev`, after the resource is waste in 2 runs in a row, and never with `janitor:keep`; delete permissions limited by tag conditions in IAM; log groups get a retention policy, never deleted | Four independent layers, so a bug cannot remove shared or prod resources. See [ADR-003](docs/adr/ADR-003-janitor-safety-model.md) |
 | D6 | Reporting | SNS email (address kept in git-ignored `terraform.tfvars`) plus CloudWatch Logs with 14-day retention | No credentials leave AWS; without retention the janitor would report its own log group |
-| D7 | Billing features | Budget alerts at 50% and 80% of actual spend and 100% of forecast on the existing $10 budget | Earlier warning at no cost |
+| D7 | Billing features | Budget alerts at 50%, 80% and 100% of actual spend and 100% of forecast on the existing $10 budget, **plus a $1-a-day budget** (revised in Phase 4) | Earlier warning at no cost; a monthly percentage suits steady spend, a daily limit catches a forgotten resource in bursty lab spend |
 
 **Account limitation (checked 2026-12-12).** On this project-based account, **cost allocation tags** and **Cost Anomaly Detection** are not available: the Cost Management menu shows only Cost Explorer, Free Tier and Budgets ([p1-01](evidence/p1-01-cost-management-menu.png)), and their direct links show "This feature is only available in enterprise AWS" ([p1-02](evidence/p1-02-cost-features-enterprise-only.png)). AWS documents both as management-account features. Both are left out; the janitor's tag-coverage report answers "who owns this?" instead.
 
@@ -73,7 +74,7 @@ flowchart TB
 | 1 | Design and prerequisites: scope, decisions, account checks, prices, README skeleton, ADRs | Complete (2026-12-12) |
 | 2 | Tag standard and CI tag rule; Lab 1 retrofit; tag coverage before and after | Complete (2026-12-12) |
 | 3 | Cost estimate on pull requests (Infracost) | Complete (2026-12-13) |
-| 4 | Budget alerts (50%, 80%, 100% forecast) | Planned |
+| 4 | Budget alerts and a daily tripwire | Complete (2026-12-14) |
 | 5 | Cost janitor in report-only mode, with tests and IAM proof | Planned |
 | 6 | Planted-waste drill: detection, then dev-only clean-up | Planned |
 | 7 | Wrap-up: README, controls, cost, cleanup | Planned |
@@ -163,6 +164,35 @@ The line items match the list prices. The gap is the load balancer's public IPv4
 
 No AWS resources were created in this phase.
 
+### Phase 4: budget alerts and a daily tripwire
+
+**Goal:** hear about unexpected spend early, especially a resource someone forgot to destroy, and prove the alert actually reaches the inbox.
+
+**Design re-checked before building.** D7 (Phase 1) planned 50% and 80% alerts on the monthly $10 budget. Asked whether that was really the best approach, I re-checked it against this lab's problem: spend here comes in short sessions, and the real risk is a forgotten resource. A forgotten Lab 2 costs about $2.50 a day, so a 50%-of-$10 alert fires only after about 2 days. A monthly percentage suits steady spend; a **daily budget** fits bursty spend. D7 was revised: the monthly alerts stay as a safety net, and a daily tripwire was added. Rejected alternative: a CloudWatch billing alarm (`EstimatedCharges`), similar in speed but published only in us-east-1, while this account is fixed to us-east-2.
+
+| Part | What was done | Result |
+| --- | --- | --- |
+| 4-A | Design (above): monthly 50/80/100% actual + 100% forecast; daily $1 budget; email only; prove the email path; no budget by tag | Agreed |
+| 4-B | AWS documentation re-read ([p4-01](evidence/p4-01-budgets-docs-check.txt)) | Daily cost budgets supported and free; data "updated up to three times a day", 8–12 hours apart, plus a billing delay, so the tripwire reports within **about 8–24 hours**; up to 10 alerts per budget; actual alerts sent once per budget period (a daily budget re-arms every day); forecasts need about **5 weeks** of usage data |
+| 4-C | Code in Lab 1's [`envs/account/budget.tf`](../01-foundation/envs/account/budget.tf) (laptop-only root): 85% alert replaced by 50% and 80%; new `olaolu-aws-project-daily-tripwire` ($1 a day, credits and refunds excluded, email at 100%); a **temporary** $0.10 monthly test budget. Saved plan 2 to add, 1 to change, 0 to destroy; applied after review | Re-plan "No changes"; all alerts `OK` except the test budget, already **`ALARM`** a minute after creation ([p4-02](evidence/p4-02-budgets-applied.txt)) |
+| 4-D | Alert email received; test budget removed (plan 0/0/1) | Email from AWS Budgets for the test budget ([p4-03](evidence/p4-03-test-alert-email.png)); console showed it "Exceeded" and the others "OK" ([p4-04](evidence/p4-04-budgets-console.png)); "Apply complete! Resources: 0 added, 0 changed, 1 destroyed", 2 budgets left ([p4-05](evidence/p4-05-test-budget-removed.txt)) |
+| 4-E | Pull request #34 | 8 checks green, plans dev and prod "No changes" ([p4-06](evidence/p4-06-pr-checks.png)); the Infracost comment: "3 projects have no cost estimate changes", confirming Phase 3's first-PR effect is gone ([p4-07](evidence/p4-07-infracost-no-change.png), [p4-07b](evidence/p4-07b-infracost-comment-text.txt)) |
+
+**Problems and findings in Phase 4:**
+
+| Problem / finding | Cause | Fix / lesson |
+| --- | --- | --- |
+| The planned thresholds did not fit the problem | D7 was taken from a standard pattern and not re-checked against bursty session spend | Daily tripwire added. Lesson: at each phase, re-check earlier decisions against the problem, not only against what was agreed |
+| My first proof idea (let the daily budget fire on real usage) would likely never fire | Nothing runs on a normal day | A temporary monthly test budget with a $0.10 limit, which December's real usage already exceeded |
+| The test alert fired within a minute, not after 8–24 hours | A **new** budget is evaluated against usage already in the billing data | For a resource that is running now, the 8–24 hour delay still applies (the usage must first reach the billing data) |
+| The test budget carried `Expiry = permanent` although it lived for 20 minutes | Our tag rule (CKV_OLAOLU_2) forbids a resource from overriding a required tag, so it inherits the root's default | Harmless here (marked TEMPORARY in code, removed the same day). Known limit of the rule; possible fix: allow `Expiry` alone to be set per resource |
+| The first apply's "Apply complete" line was not captured | The command kept only the last lines of output | Result proven by the re-plan and AWS reads instead; the second apply's full summary was captured |
+| First screenshots showed the account ID (email subject line) and spend amounts | Redaction covered the email body only | Re-redacted: subject, amounts and percentage columns covered |
+
+**Known limits:** the tripwire reports within about 8–24 hours, not immediately; a forgotten resource costing under $1 a day (e.g. an idle Elastic IP, about $0.12) never trips it, which is what the janitor (Phase 5) is for. The forecast alert stays weak until the account has about 5 weeks of usage data. Alerts go to one email address.
+
+No billable resources were created in this phase; budgets and their alerts are free.
+
 ## 7. Testing and validation
 
 | Test | Expected | Actual | Evidence |
@@ -175,6 +205,9 @@ No AWS resources were created in this phase.
 | Cost comment on a pull request | comment posted, all required checks still green | Lab 1 $0, Lab 2 $69 a month | [p3-04](evidence/p3-04-pr-checks.png), [p3-05](evidence/p3-05-infracost-comment.png) |
 | Instance type `t4g.small` → `t4g.medium` (demo) | about +$25 a month (2 × $0.0168/h × 730 h) | "increased by $25"; back after the revert | [p3-06](evidence/p3-06-infracost-demo-increase.png), [p3-07](evidence/p3-07-infracost-after-revert.png) |
 | Infracost's Lab 2 figure against our list prices | line items match | match; public IPv4 ($7.30 a month) not priced | Phase 3 |
+| Budget alert email path (temporary $0.10 test budget) | email from AWS Budgets | received; alert state `ALARM` a minute after creation | [p4-02](evidence/p4-02-budgets-applied.txt), [p4-03](evidence/p4-03-test-alert-email.png) |
+| Budgets after the change | monthly 50/80/100% actual + 100% forecast; daily $1 at 100%; test budget removed | as expected; re-plans "No changes" | [p4-04](evidence/p4-04-budgets-console.png), [p4-05](evidence/p4-05-test-budget-removed.txt) |
+| Cost comment on a pull request with no priced change | no cost change | "3 projects have no cost estimate changes" | [p4-07b](evidence/p4-07b-infracost-comment-text.txt) |
 
 *Planned:* janitor unit tests against mocked AWS in CI; the janitor's first report checked against what actually exists; IAM tag conditions proven with the policy simulator.
 
@@ -198,6 +231,7 @@ Implements controls aligned to NIST SP 800-53 Rev. 5 (IDs checked against the OS
 | Tag changes to shared and identity resources are planned, reviewed, applied and verified to change nothing else | CM-3(2) Testing, Validation, and Documentation of Changes | 2 | p2-03, p2-06, p2-07, p2-07b |
 | The cost impact of a change is shown on the pull request before merge (NIST's CM-4 covers security and privacy impact; cost is an extension of the same practice) | CM-4 Impact Analyses | 3 | p3-05, p3-06, p3-07 |
 | An external service is used with limits: no AWS credentials, a CI-only token with an expiry, image pinned by digest, not able to block merges, data sent documented | SA-9 External System Services | 3 | p3-01, p3-02, p3-03, p3-04 |
+| Spend is monitored against defined limits (monthly 50/80/100% and forecast; $1 a day), with alerts proven to arrive | CA-7 Continuous Monitoring (spend as an organisation-defined metric) | 4 | p4-02, p4-03, p4-04, p4-05 |
 
 *Planned:* janitor controls (Phases 5 and 6).
 
@@ -211,7 +245,7 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 | EventBridge Scheduler | 14 million invocations per month free, then $1.00 per million | 30 a month | $0 |
 | SNS email | first 1,000 per month free, then $2.00 per 100,000 | about 30 a month | $0 |
 | CloudWatch Logs | $0.50 per GB ingested; $0.03 per GB-month stored | a few KB a day, 14-day retention | under $0.01 per month |
-| AWS Budgets alerts | free | 3 alerts on 1 budget | $0 |
+| AWS Budgets alerts | free (budgets without actions) | 4 alerts on the monthly budget, 1 on the daily budget; a test budget for 20 minutes | $0 |
 | Planted gp3 volume | $0.08 per GB-month | 1 GB for about 2 days | about $0.01 |
 | Planted idle Elastic IP | $0.005 per hour | about 48 hours | about $0.24 |
 
@@ -233,6 +267,9 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 | CI roles and OIDC provider with all 8 tags | 0 of 3 (5 of 8 keys each) | 3 of 3 |
 | Terraform roots passing the tag rule | 0 of 6 | 6 of 6, enforced on every pull request |
 | Cost of a change visible before merge | no (cost known only from Cost Explorer, after the spend) | every pull request: a one-word instance change showed as +$25 a month |
+| First budget warning | at 85% of $10 | at 50% of $10, plus any day over $1 |
+| Time to hear about a forgotten Lab 2 (about $2.50 a day), from documented Budgets timing | about 3 days (85% of $10) | about 8–24 hours (daily tripwire) |
+| Budget alert email path tested | never | proven (test budget, email received) |
 
 *More rows from later phases.*
 
@@ -245,6 +282,8 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 - **Re-read a vendor's docs on the day you build.** The CLI, the token name and the recommended setup had all changed since the plan was written (Phase 3).
 - **Know what a tool compares against.** Infracost diffs against `main`, not the previous commit; my prediction for the revert was wrong until I read it that way.
 - **A cost tool is an estimate, not a bill.** Infracost matched list prices line by line but left out public IPv4, about 10% of Lab 2.
+- **Re-check an earlier decision against the problem, not only against what was agreed.** Monthly percentage alerts were the standard pattern; this lab's spend is bursty, so a daily tripwire fits better (Phase 4).
+- **An alert that has never fired is an assumption.** A 20-minute test budget proved the email path end to end.
 
 ## 15. Next
 

@@ -1,0 +1,14 @@
+Lab 6 Phase 4 (4D): temporary test budget removed (envs/account, laptop), 2026-12-14T10:30:13Z
+
+--- terraform apply tfplan (plan: 0 to add, 0 to change, 1 to destroy)
+aws_budgets_budget.alert_test: Destroying... [id=<ACCOUNT_ID>:olaolu-aws-project-alert-test]
+aws_budgets_budget.alert_test: Destruction complete after 1s
+Apply complete! Resources: 0 added, 0 changed, 1 destroyed.
+
+--- re-plan
+No changes. Your infrastructure matches the configuration.
+(terraform reports "No changes"; the earlier re-plan in p4-02 shows exit code 0 for the same check)
+
+--- aws budgets describe-budgets (name, period, limit USD)
+olaolu-aws-project-daily-tripwire	DAILY	1.0
+olu's-aws-project-monthly	MONTHLY	10.0

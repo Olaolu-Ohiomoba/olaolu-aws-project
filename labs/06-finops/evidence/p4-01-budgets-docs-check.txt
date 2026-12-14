@@ -1,0 +1,43 @@
+Lab 6 Phase 4 (4B): AWS Budgets documentation check, read 2026-12-14
+=====================================================================
+
+1. Daily cost budgets
+   - Budget TimeUnit values: "DAILY | WEEKLY | MONTHLY | QUARTERLY | ANNUALLY | CUSTOM"
+     https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_budgets_Budget.html
+   - No restriction on DAILY stated; Notification types "ACTUAL | FORECASTED".
+     https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_budgets_Notification.html
+
+2. How fast alerts can arrive
+   - "AWS Budgets information is updated up to three times a day. Updates typically occur
+     8-12 hours after the previous update."
+   - "There can be a delay between when you incur a charge and when you receive a notification"
+     https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html
+   - "AWS billing data, which Budgets uses to monitor resources, is updated at least once per day."
+   - "AWS requires approximately 5 weeks of usage data to generate budget forecasts."
+     https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-best-practices.html
+
+3. Limits
+   - "A budget can have up to ten notifications."
+   - "A notification can have one SNS subscriber and up to 10 email subscribers"
+     https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_budgets_Notification.html
+   - Budgets quotas page (budgets-limits.html) could not be read (empty response).
+
+4. Price
+   - "You can monitor and receive notifications on your budgets free of charge."
+   - "Your first two action-enabled budgets are free ... Afterwards each subsequent action-enabled
+     budget will incur a $0.10 daily cost." (No budget actions are planned.)
+     https://aws.amazon.com/aws-cost-management/aws-budgets/pricing/
+
+5. Alert behaviour
+   - "Actual alerts are only sent out once per budget, per budget period, when a budget first
+     reached the actual alert threshold."
+   - Forecast alerts "might alert more than once in a budgeted period".
+     https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-best-practices.html
+
+Consequences for the design
+   - Daily budget: supported, free. Reports a forgotten resource within roughly 8-24 hours
+     (update cadence + billing delay), not instantly. Re-arms every day: a forgotten resource
+     alerts again each day it keeps running.
+   - Forecast alert: weak on this account (created 2026-11-28; about 2.5 weeks of data, needs ~5).
+   - Proof: a daily budget may never fire on idle days (Lab 1 costs ~$0); a temporary MONTHLY
+     test budget with a tiny limit fires on December's real usage at the next update.
