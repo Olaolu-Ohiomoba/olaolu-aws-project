@@ -22,3 +22,13 @@ projects:
     terraform:
       vars:
         expiry: "2099-12-31" # placeholder for the required variable; parsing only, never applied
+
+  # Lab 6 cost janitor (Phase 5). Laptop-applied like the other shared roots, but listed
+  # because it is a lab's own workload. The Lambda package (build/janitor.zip) is not in Git,
+  # so Infracost parses the code only; usage is in infracost-usage.yml.
+  - path: labs/06-finops/terraform
+    name: lab6-janitor
+    usage_file: infracost-usage.yml
+    terraform:
+      vars:
+        report_email: "placeholder@example.com" # required variable; parsing only, never applied

@@ -65,9 +65,9 @@ jobs:
       - name: terraform fmt (whole repo)
         run: terraform fmt -check -recursive -diff
 
-      - name: terraform validate (dev, prod, Lab 2; no backend, no AWS)
+      - name: terraform validate (dev, prod, Lab 2, Lab 6; no backend, no AWS)
         run: |
-          for dir in labs/01-foundation/envs/dev labs/01-foundation/envs/prod labs/02-web-tier/terraform; do
+          for dir in labs/01-foundation/envs/dev labs/01-foundation/envs/prod labs/02-web-tier/terraform labs/06-finops/terraform; do
             echo "::group::validate $dir"
             (cd "$dir" && terraform init -backend=false -lockfile=readonly && terraform validate)
             echo "::endgroup::"

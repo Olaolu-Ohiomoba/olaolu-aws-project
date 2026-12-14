@@ -11,5 +11,11 @@ resource_type_default_usage:
     rule_evaluations: 1     # rules processed x request rate
   aws_vpc_endpoint:
     monthly_data_processed_gb: 1 # GB a month (SSM agent traffic)
-# Lab 6 janitor (Phase 5): aws_lambda_function (monthly_requests, request_duration_ms)
-# and aws_cloudwatch_log_group (monthly_data_ingested_gb, storage_gb) go here.
+  # Lab 6 janitor (Phase 5): one run a day, about 8.4 s each (measured 2026-12-14), tiny logs.
+  aws_lambda_function:
+    monthly_requests: 31
+    request_duration_ms: 8500
+  aws_cloudwatch_log_group:
+    monthly_data_ingested_gb: 0.001
+    storage_gb: 0.001
+    monthly_data_scanned_gb: 0
