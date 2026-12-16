@@ -1,2 +1,4 @@
 # Packaged with the Lambda function (P5-8: bundle the SDK, as AWS recommends).
+# Every packaged library is pinned exactly in constraints.txt (Phase 7).
+-c constraints.txt
 boto3==1.44.23

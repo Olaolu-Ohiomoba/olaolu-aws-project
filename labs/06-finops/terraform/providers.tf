@@ -10,7 +10,7 @@ provider "aws" {
       Lab         = "06-finops"
       Repository  = "Olaolu-Ohiomoba/olaolu-aws-project"
       CostCenter  = "portfolio-labs"
-      Expiry      = "permanent" # for the lab's duration; keep or destroy decided in Phase 7 (P5-6)
+      Expiry      = "2027-05-29" # Free plan end: the janitor then reports its own Expiry as passed, prompting a keep/destroy review (P7-2)
     }
   }
 }

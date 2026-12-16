@@ -1,0 +1,12 @@
+# Exact versions of everything packaged with the Lambda function (Phase 7).
+# A constraints file pins versions without asking pip to install them, so the
+# package stays byte-identical. With only boto3 pinned, urllib3 moved from 2.8.0
+# to 2.8.1 between builds. These are the deployed versions (package sha256
+# 59c22d85...). Update deliberately, then rebuild, test and plan.
+boto3==1.44.23
+botocore==1.44.23
+jmespath==1.1.0
+python-dateutil==2.9.0.post0
+s3transfer==0.19.4
+six==1.17.0
+urllib3==2.8.0
