@@ -283,6 +283,7 @@ Billable resources in this phase: one Elastic IP for about 32.6 hours (planted 2
 | 7-B | `Expiry = "2027-05-29"` in [`terraform/providers.tf`](terraform/providers.tf); saved plan, laptop apply | Plan 0 to add, 6 to change, 0 to destroy (tags only; the `report-only` policy shown "known after apply"); **apply 0/5/0**, the policy skipped as identical; re-plan "No changes". Read back: `Expiry` 2027-05-29 on the function, both roles, the topic and the log group; function code (`CodeSha256`) and `DRY_RUN=false` unchanged; the 3 inline policies' fingerprints unchanged; CloudTrail: 2 `TagRole`, 0 `PutRolePolicy` ([p7-01](evidence/p7-01-expiry-tag-apply.txt)) |
 | 7-B | Private Cost Explorer check (console), 2026-12-12 to 2026-12-16, daily, by service | Nothing unexpected; published as "Within the Free plan credit" (section 11) |
 | 7-C | README completed, control matrix (6.17), cost log, root README | This section; sections 11 to 15 |
+| 7-D | Pull request #37 | 9 checks green, including `lab6-checks` installing through the new constraints file ([p7-02](evidence/p7-02-pr-checks.png)); plans dev and prod "No changes"; Infracost: "4 projects have no cost estimate changes" |
 
 **Problems and findings in Phase 7:**
 
