@@ -1,0 +1,86 @@
+Lab 6 Phase 6, part 6C: IAM policy simulator proof for the janitor's clean-up policy "cleanup-dev-only"
+Date: 2026-12-14 (UTC). Account ID redacted. Lab measurements.
+
+Policy under test (Terraform labs/06-finops/terraform/main.tf, data.aws_iam_policy_document.cleanup):
+  ec2:DeleteVolume, ec2:ReleaseAddress      only if aws:ResourceTag/Environment = dev
+  logs:PutRetentionPolicy                   only if aws:ResourceTag/Environment = dev
+  ec2:CreateTags, logs:TagResource          only dev, ForAllValues aws:TagKeys = [janitor:flagged], Null aws:TagKeys = false
+  ec2:DeleteTags, logs:UntagResource        any Environment, ForAllValues aws:TagKeys = [janitor:flagged], Null aws:TagKeys = false
+
+Order of proof:
+  1. BEFORE apply: the exact policy JSON from the saved plan (terraform show -json tfplan) -> simulate-custom-policy: 30/30.
+  2. Trap check: same policy with the Null condition removed -> "ec2:DeleteTags with NO tag list on a PROD volume" = allowed.
+     (DeleteTags without a tag list deletes ALL tags; aws:TagKeys is then absent and ForAllValues evaluates to true.)
+  3. Apply: 1 added (cleanup-dev-only), 1 changed (Lambda: code, DRY_RUN true -> false); re-plan: No changes.
+  4. AFTER apply, real role (simulate-principal-policy): first attempt 24/30, all 6 misses = EC2 allow cases returning
+     explicitDeny with AllowedByOrganizations=False. Cause: the account's Organizations SCP denies EC2 actions when no
+     Region is known, and the simulator sends no aws:RequestedRegion unless given. Checked on one case:
+       no Region context              -> explicitDeny  AllowedByOrganizations=False
+       aws:RequestedRegion=us-east-2  -> allowed       AllowedByOrganizations=True  (matched: IAM Policy)
+     A real API call always carries its Region. Fixed the test (Region taken from each resource ARN), re-ran both:
+
+== REAL ROLE (simulate-principal-policy, after apply 2026-12-14), Region from resource ARN
+PASS  expect allow  got allowed       delete dev volume
+PASS  expect allow  got allowed       release dev Elastic IP
+PASS  expect allow  got allowed       set retention on dev log group
+PASS  expect allow  got allowed       flag dev volume
+PASS  expect allow  got allowed       flag dev Elastic IP
+PASS  expect allow  got allowed       flag dev log group
+PASS  expect allow  got allowed       remove stale flag, prod volume
+PASS  expect allow  got allowed       remove stale flag, untagged volume
+PASS  expect allow  got allowed       remove stale flag, prod log group
+PASS  expect deny   got implicitDeny  delete PROD volume
+PASS  expect deny   got implicitDeny  delete UNTAGGED volume
+PASS  expect deny   got implicitDeny  delete volume tagged Dev (capital)
+PASS  expect deny   got implicitDeny  release PROD Elastic IP
+PASS  expect deny   got implicitDeny  retention on PROD log group
+PASS  expect deny   got implicitDeny  retention on UNTAGGED log group
+PASS  expect deny   got implicitDeny  flag PROD volume
+PASS  expect deny   got implicitDeny  flag UNTAGGED volume
+PASS  expect deny   got implicitDeny  retag dev volume Environment
+PASS  expect deny   got implicitDeny  flag + another key together
+PASS  expect deny   got implicitDeny  add janitor:keep
+PASS  expect deny   got implicitDeny  tag dev log group other key
+PASS  expect deny   got implicitDeny  REMOVE janitor:keep
+PASS  expect deny   got implicitDeny  remove Environment tag
+PASS  expect deny   got implicitDeny  DeleteTags with NO list (= delete all)
+PASS  expect deny   got implicitDeny  untag log group other key
+PASS  expect deny   got implicitDeny  DELETE dev log group
+PASS  expect deny   got implicitDeny  delete retention policy
+PASS  expect deny   got implicitDeny  delete dev snapshot
+PASS  expect deny   got implicitDeny  terminate dev instance
+PASS  expect deny   got explicitDeny  delete dev volume in us-east-1
+30/30 as expected
+
+== DRAFT POLICY from tfplan (simulate-custom-policy, before apply), same cases
+PASS  expect allow  got allowed       delete dev volume
+PASS  expect allow  got allowed       release dev Elastic IP
+PASS  expect allow  got allowed       set retention on dev log group
+PASS  expect allow  got allowed       flag dev volume
+PASS  expect allow  got allowed       flag dev Elastic IP
+PASS  expect allow  got allowed       flag dev log group
+PASS  expect allow  got allowed       remove stale flag, prod volume
+PASS  expect allow  got allowed       remove stale flag, untagged volume
+PASS  expect allow  got allowed       remove stale flag, prod log group
+PASS  expect deny   got implicitDeny  delete PROD volume
+PASS  expect deny   got implicitDeny  delete UNTAGGED volume
+PASS  expect deny   got implicitDeny  delete volume tagged Dev (capital)
+PASS  expect deny   got implicitDeny  release PROD Elastic IP
+PASS  expect deny   got implicitDeny  retention on PROD log group
+PASS  expect deny   got implicitDeny  retention on UNTAGGED log group
+PASS  expect deny   got implicitDeny  flag PROD volume
+PASS  expect deny   got implicitDeny  flag UNTAGGED volume
+PASS  expect deny   got implicitDeny  retag dev volume Environment
+PASS  expect deny   got implicitDeny  flag + another key together
+PASS  expect deny   got implicitDeny  add janitor:keep
+PASS  expect deny   got implicitDeny  tag dev log group other key
+PASS  expect deny   got implicitDeny  REMOVE janitor:keep
+PASS  expect deny   got implicitDeny  remove Environment tag
+PASS  expect deny   got implicitDeny  DeleteTags with NO list (= delete all)
+PASS  expect deny   got implicitDeny  untag log group other key
+PASS  expect deny   got implicitDeny  DELETE dev log group
+PASS  expect deny   got implicitDeny  delete retention policy
+PASS  expect deny   got implicitDeny  delete dev snapshot
+PASS  expect deny   got implicitDeny  terminate dev instance
+PASS  expect deny   got implicitDeny  delete dev volume in us-east-1
+30/30 as expected

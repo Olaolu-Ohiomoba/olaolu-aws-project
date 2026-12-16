@@ -1,13 +1,15 @@
-# Lab 6 Phase 5: the cost janitor, REPORT-ONLY (ADR-003, decisions P5-1..P5-8).
+# Lab 6: the cost janitor (ADR-003). Phase 5 report-only; Phase 6 adds clean-up (P6-1..P6-6).
 #
-#   EventBridge Scheduler (daily) --invoke--> Lambda (python3.15, arm64, DRY_RUN=true)
-#        Lambda --read--> EC2, CloudWatch Logs, Tagging API   (no write permission at all)
+#   EventBridge Scheduler (daily) --invoke--> Lambda (python3.15, arm64, DRY_RUN from var.cleanup_enabled)
+#        Lambda --read--> EC2, CloudWatch Logs, Tagging API
+#        Lambda --clean-up (only if cleanup_enabled)--> Environment=dev volumes, Elastic IPs, log groups
 #        Lambda --publish--> SNS topic --email--> report recipient (confirm the subscription!)
 #        Lambda --logs--> its own log group (14-day retention)
 #
-# The function's role can only READ. Clean-up permissions (delete volume, release address,
-# set retention, add the janitor:flagged tag) arrive in Phase 6, each limited to
-# Environment=dev and proven with the IAM policy simulator first.
+# Two policies on one role: "report-only" (read, always) and "cleanup" (write, only when
+# cleanup_enabled). Each clean-up action is limited to resources tagged Environment=dev;
+# tagging only ever touches the key janitor:flagged. Proven with the IAM policy simulator
+# before the apply (allows AND denies).
 
 data "aws_caller_identity" "current" {}
 
@@ -108,11 +110,119 @@ resource "aws_iam_role_policy" "janitor" {
   policy = data.aws_iam_policy_document.janitor.json
 }
 
+# ---------------- function role: clean-up (Phase 6) ----------------
+# Condition keys checked in AWS's service authorization reference (2026-12-14):
+#   DeleteVolume / ReleaseAddress / CreateTags / DeleteTags: volume and elastic-ip resources
+#   support aws:ResourceTag/<key> and aws:TagKeys; logs log-group supports aws:ResourceTag,
+#   TagResource / UntagResource support aws:TagKeys.
+# Trap: ec2:DeleteTags with no tag list deletes ALL tags, and then aws:TagKeys is absent;
+# ForAllValues is TRUE for an absent key. The Null conditions make the key mandatory.
+
+locals {
+  ec2_waste_arns = [
+    "arn:aws:ec2:${var.region}:${local.account_id}:volume/*",
+    "arn:aws:ec2:${var.region}:${local.account_id}:elastic-ip/*",
+  ]
+  log_group_arns = ["arn:aws:logs:${var.region}:${local.account_id}:log-group:*"]
+  flag_tag       = "janitor:flagged"
+}
+
+data "aws_iam_policy_document" "cleanup" {
+  statement {
+    sid       = "CleanDevVolumesAndAddresses"
+    actions   = ["ec2:DeleteVolume", "ec2:ReleaseAddress"]
+    resources = local.ec2_waste_arns
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Environment"
+      values   = ["dev"]
+    }
+  }
+
+  statement {
+    sid       = "SetRetentionOnDevLogGroups" # never DeleteLogGroup (ADR-003)
+    actions   = ["logs:PutRetentionPolicy"]
+    resources = local.log_group_arns
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Environment"
+      values   = ["dev"]
+    }
+  }
+
+  statement {
+    sid       = "FlagDevWasteOnly"
+    actions   = ["ec2:CreateTags"]
+    resources = local.ec2_waste_arns
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Environment"
+      values   = ["dev"]
+    }
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "aws:TagKeys"
+      values   = [local.flag_tag]
+    }
+    condition {
+      test     = "Null"
+      variable = "aws:TagKeys"
+      values   = ["false"]
+    }
+  }
+
+  statement {
+    sid       = "FlagDevLogGroupsOnly"
+    actions   = ["logs:TagResource"]
+    resources = local.log_group_arns
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Environment"
+      values   = ["dev"]
+    }
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "aws:TagKeys"
+      values   = [local.flag_tag]
+    }
+    condition {
+      test     = "Null"
+      variable = "aws:TagKeys"
+      values   = ["false"]
+    }
+  }
+
+  statement {
+    # Any Environment on purpose (P6-3): a resource retagged dev -> prod must lose its old flag.
+    # Only this one key, so janitor:keep and the required tags can never be removed.
+    sid       = "RemoveStaleFlagOnly"
+    actions   = ["ec2:DeleteTags", "logs:UntagResource"]
+    resources = concat(local.ec2_waste_arns, local.log_group_arns)
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "aws:TagKeys"
+      values   = [local.flag_tag]
+    }
+    condition {
+      test     = "Null"
+      variable = "aws:TagKeys"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "cleanup" {
+  count  = var.cleanup_enabled ? 1 : 0 # report-only = no write permission at all
+  name   = "cleanup-dev-only"
+  role   = aws_iam_role.janitor.id
+  policy = data.aws_iam_policy_document.cleanup.json
+}
+
 # ---------------- the function ----------------
 
 resource "aws_lambda_function" "janitor" {
   function_name    = local.name
-  description      = "Lab 6 cost janitor: daily waste + tag report, REPORT-ONLY (Phase 5)"
+  description      = "Lab 6 cost janitor: daily waste + tag report; clean-up of Environment=dev waste after a 20 h grace period when DRY_RUN=false"
   role             = aws_iam_role.janitor.arn
   runtime          = "python3.15"
   architectures    = ["arm64"]
@@ -124,7 +234,7 @@ resource "aws_lambda_function" "janitor" {
 
   environment {
     variables = {
-      DRY_RUN   = "true" # the code refuses any other value in Phase 5
+      DRY_RUN   = var.cleanup_enabled ? "false" : "true" # the code refuses anything but true/false
       TOPIC_ARN = aws_sns_topic.report.arn
     }
   }
@@ -134,7 +244,7 @@ resource "aws_lambda_function" "janitor" {
     log_group  = aws_cloudwatch_log_group.janitor.name
   }
 
-  depends_on = [aws_iam_role_policy.janitor, aws_cloudwatch_log_group.janitor]
+  depends_on = [aws_iam_role_policy.janitor, aws_iam_role_policy.cleanup, aws_cloudwatch_log_group.janitor]
 
   #checkov:skip=CKV_AWS_50:X-Ray tracing adds cost and nothing a once-a-day report needs
   #checkov:skip=CKV_AWS_116:no dead-letter queue: the scheduler invokes it; a failed run shows as an error in its logs and the next day's run retries

@@ -1,0 +1,19 @@
+Lab 6 Phase 6, part 6E: drill leftovers removed and leftover check
+Date: 2026-12-16 10:56 UTC. Account ID redacted. Lab measurements.
+
+Removed by hand (laptop, AWS CLI, with Olu's yes): survivor volumes vol-07051cbc7bfd80e5f (prod),
+vol-06cb6070a471dc13d (janitor:keep), vol-08f01da4f7e699dfa (untagged); log group /lab6/drill-dev.
+Already removed by the janitor on 2026-12-16 07:00 UTC: vol-01de616875da352b0, eipalloc-00613523abf923622.
+
+Leftover check, us-east-2:
+  EBS volumes (any state):        0
+  Elastic IPs:                    0
+  EC2 instances (not terminated): 0
+  Snapshots owned:                0
+  Images owned:                   0
+  Log groups:                      /aws/lambda/olaolu-aws-project-cost-janitor 14
+  Resources tagged janitor:flagged (Tagging API): 0
+
+Janitor still deployed (clean-up on, decision P6-6):
+  false	olaolu-aws-project-cost-janitor	Active
+  cron(0 7 * * ? *)	ENABLED

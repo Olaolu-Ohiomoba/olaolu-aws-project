@@ -111,6 +111,135 @@ class FinderTests(unittest.TestCase):
         self.assertNotIn("retentionInDays", group)
 
 
+@mock_aws
+class CleanupTests(unittest.TestCase):
+    """Phase 6: grace period, actions, survivors and stale flags (ADR-003, P6-1..P6-4)."""
+
+    def setUp(self):
+        self.ec2 = boto3.client("ec2", region_name=REGION)
+        self.logs = boto3.client("logs", region_name=REGION)
+        self.tagging = boto3.client("resourcegroupstaggingapi", region_name=REGION)
+        self.t0 = dt.datetime(2026, 12, 14, 22, 0, tzinfo=dt.timezone.utc)
+
+    def volume(self, t):
+        spec = [{"ResourceType": "volume", "Tags": tags(t)}] if t else []
+        return self.ec2.create_volume(AvailabilityZone=REGION + "a", Size=1, VolumeType="gp3",
+                                      TagSpecifications=spec)["VolumeId"]
+
+    def plant(self):
+        """The Phase 6 drill: 3 dev waste items that must go, 3 volumes that must stay."""
+        p = {"dev_vol": self.volume(DEV),
+             "prod_vol": self.volume({"Environment": "prod"}),
+             "keep_vol": self.volume({"Environment": "dev", "janitor:keep": "drill"}),
+             "untagged_vol": self.volume({}),
+             "dev_eip": self.ec2.allocate_address(Domain="vpc", TagSpecifications=[
+                 {"ResourceType": "elastic-ip", "Tags": tags(DEV)}])["AllocationId"]}
+        self.logs.create_log_group(logGroupName="/lab6/drill", tags=DEV)
+        return p
+
+    def run_at(self, when, dry_run=False):
+        findings, _ = janitor.run(self.ec2, self.logs, self.tagging, when)
+        return janitor.act(findings, self.ec2, self.logs, when, dry_run)
+
+    def vol_tags(self, vid):
+        return tag_dict_of(self.ec2.describe_volumes(VolumeIds=[vid])["Volumes"][0])
+
+    def vol_exists(self, vid):
+        return any(v["VolumeId"] == vid for v in self.ec2.describe_volumes()["Volumes"])
+
+    def test_run_1_flags_only_dev_waste(self):
+        p = self.plant()
+        out = self.run_at(self.t0)
+        self.assertTrue(out[p["dev_vol"]].startswith("flagged"))
+        self.assertTrue(out[p["dev_eip"]].startswith("flagged"))
+        self.assertTrue(out["/lab6/drill"].startswith("flagged"))
+        self.assertEqual(self.vol_tags(p["dev_vol"])[janitor.FLAG_TAG], "2026-12-14T22:00:00Z")
+        for survivor in ("prod_vol", "keep_vol", "untagged_vol"):
+            self.assertNotIn(janitor.FLAG_TAG, self.vol_tags(p[survivor]), survivor)
+            self.assertNotIn(p[survivor], out, survivor)
+        self.assertTrue(self.vol_exists(p["dev_vol"]))  # flagged, not deleted
+
+    def test_run_2_too_early_waits(self):
+        p = self.plant()
+        self.run_at(self.t0)
+        out = self.run_at(self.t0 + dt.timedelta(hours=19, minutes=59))
+        self.assertTrue(out[p["dev_vol"]].startswith("waiting"))
+        self.assertTrue(self.vol_exists(p["dev_vol"]))
+        self.assertEqual(len(self.ec2.describe_addresses(AllocationIds=[p["dev_eip"]])["Addresses"]), 1)
+
+    def test_run_2_after_grace_cleans_exactly_three(self):
+        p = self.plant()
+        self.run_at(self.t0)
+        out = self.run_at(self.t0 + dt.timedelta(hours=20))
+        self.assertEqual(out[p["dev_vol"]], "done: volume deleted")
+        self.assertEqual(out[p["dev_eip"]], "done: address released")
+        self.assertEqual(out["/lab6/drill"], "done: retention set to 14 days")
+        self.assertFalse(self.vol_exists(p["dev_vol"]))
+        self.assertEqual(self.ec2.describe_addresses()["Addresses"], [])
+        group = self.logs.describe_log_groups(logGroupNamePrefix="/lab6/drill")["logGroups"][0]
+        self.assertEqual(group["retentionInDays"], 14)  # set, never deleted
+        for survivor in ("prod_vol", "keep_vol", "untagged_vol"):
+            self.assertTrue(self.vol_exists(p[survivor]), survivor)
+
+    def test_dry_run_changes_nothing_even_after_grace(self):
+        p = self.plant()
+        self.run_at(self.t0)  # clean-up mode flags
+        out = self.run_at(self.t0 + dt.timedelta(days=2), dry_run=True)
+        self.assertTrue(out[p["dev_vol"]].startswith("would delete"))
+        self.assertTrue(self.vol_exists(p["dev_vol"]))
+        self.assertEqual(len(self.ec2.describe_addresses()["Addresses"]), 1)
+
+    def test_dry_run_writes_no_flag(self):
+        p = self.plant()
+        out = self.run_at(self.t0, dry_run=True)
+        self.assertTrue(out[p["dev_vol"]].startswith("would flag"))
+        self.assertNotIn(janitor.FLAG_TAG, self.vol_tags(p["dev_vol"]))
+
+    def test_stale_flag_removed_and_grace_restarts(self):
+        """P6-3: a flagged volume that is attached, then detached later, gets a NEW grace period."""
+        vid = self.volume(DEV)
+        self.run_at(self.t0)
+        image = self.ec2.describe_images(Owners=["amazon"])["Images"][0]["ImageId"]
+        inst = self.ec2.run_instances(ImageId=image, MinCount=1, MaxCount=1)["Instances"][0]["InstanceId"]
+        self.ec2.attach_volume(VolumeId=vid, InstanceId=inst, Device="/dev/sdf")
+        out = self.run_at(self.t0 + dt.timedelta(hours=1))
+        self.assertTrue(out[vid].startswith("removed stale"))
+        self.assertNotIn(janitor.FLAG_TAG, self.vol_tags(vid))
+        self.ec2.detach_volume(VolumeId=vid, InstanceId=inst)  # moto needs the instance ID
+        later = self.t0 + dt.timedelta(days=30)
+        out = self.run_at(later)
+        self.assertTrue(out[vid].startswith("flagged"))  # not deleted on an old flag
+        self.assertTrue(self.vol_exists(vid))
+
+    def test_keep_added_after_flag_removes_flag(self):
+        vid = self.volume(DEV)
+        self.run_at(self.t0)
+        self.ec2.create_tags(Resources=[vid], Tags=[{"Key": "janitor:keep", "Value": "changed my mind"}])
+        out = self.run_at(self.t0 + dt.timedelta(days=2))
+        self.assertTrue(out[vid].startswith("removed stale"))
+        self.assertTrue(self.vol_exists(vid))
+
+    def test_corrupt_flag_restarts_grace(self):
+        vid = self.volume(dict(DEV, **{janitor.FLAG_TAG: "long ago"}))
+        out = self.run_at(self.t0)
+        self.assertTrue(out[vid].startswith("flagged"))
+        self.assertTrue(self.vol_exists(vid))
+
+    def test_report_shows_mode_and_outcomes(self):
+        p = self.plant()
+        findings, cov = janitor.run(self.ec2, self.logs, self.tagging, self.t0)
+        out = janitor.act(findings, self.ec2, self.logs, self.t0, dry_run=False)
+        text = janitor.report(findings, cov, REGION, self.t0, out, dry_run=False)
+        self.assertIn("CLEAN-UP ON", text)
+        self.assertIn(f"{p['dev_vol']}: 1 GiB gp3, not attached to any instance. Clean-up: flagged", text)
+        self.assertIn("Clean-up: report only (Environment=prod)", text)
+        self.assertNotIn("Phase 6 would", text)
+
+
+def tag_dict_of(resource):
+    return {t["Key"]: t["Value"] for t in resource.get("Tags", [])}
+
+
 def tag_keys(resource):
     return {t["Key"] for t in resource.get("Tags", [])}
 
@@ -141,13 +270,22 @@ class PureTests(unittest.TestCase):
         self.assertNotIn(FAKE_ACCOUNT, text)
         self.assertIn("<ACCOUNT_ID>", text)
 
-    def test_handler_refuses_cleanup_mode(self):
-        os.environ["DRY_RUN"] = "false"
-        try:
+    def test_dry_run_must_be_true_or_false(self):
+        for value, expected in (("true", True), ("TRUE", True), ("false", False)):
+            os.environ["DRY_RUN"] = value
+            self.assertEqual(janitor.dry_run_mode(), expected)
+        for bad in ("maybe", "0", "no", ""):
+            os.environ["DRY_RUN"] = bad
             with self.assertRaises(RuntimeError):
                 janitor.handler({}, None)
-        finally:
-            os.environ.pop("DRY_RUN")
+        os.environ.pop("DRY_RUN")
+        self.assertTrue(janitor.dry_run_mode())  # unset = report-only
+
+    def test_flag_parsing(self):
+        self.assertEqual(janitor.parse_flag("2026-12-14T22:00:00Z"),
+                         dt.datetime(2026, 12, 14, 22, tzinfo=dt.timezone.utc))
+        for bad in (None, "", "yesterday", "2026-02-30T00:00:00Z"):
+            self.assertIsNone(janitor.parse_flag(bad))
 
 
 if __name__ == "__main__":

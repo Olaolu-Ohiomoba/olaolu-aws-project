@@ -47,3 +47,12 @@ Every run writes its findings and actions to CloudWatch Logs and sends a summary
 ## Note (2026-12-14, Phase 5)
 
 Phase 5 builds the janitor **report-only**, and its role is narrower than layer 5 above: it can only read (plus write its own logs and publish its own report). Adding the `janitor:flagged` tag needs a write permission, so it moves to Phase 6 together with the grace period and the clean-up permissions, each proven with the IAM policy simulator first. The condition keys these layers need were confirmed in AWS's service authorization reference in Phase 5: `aws:ResourceTag/${TagKey}` on `ec2:DeleteVolume`, `ec2:ReleaseAddress` and `logs:PutRetentionPolicy`, and `aws:TagKeys` on `ec2:CreateTags` and `logs:TagResource` ([p5-01](../../evidence/p5-01-janitor-docs-check.txt)).
+
+## Note (2026-12-14, Phase 6)
+
+Two refinements while building the clean-up:
+
+1. **"Waste in 2 runs in a row" is implemented as "flagged at least 20 hours ago".** The first run adds `janitor:flagged=<UTC time>`; a later run acts only when that time is 20 hours old. Counting runs could be met early by a retry or an on-demand run a few minutes later; a time cannot. With one scheduled run a day, the effect is the same: at least one full day for a person to react.
+2. **Stale flags are removed.** A flag on anything that is no longer eligible waste (attached again, retention set, `janitor:keep` added, retagged) is deleted, so an old flag can never shorten a new grace period. The role may therefore remove the `janitor:flagged` key on any resource, but no other key.
+
+The IAM layer was proven with the policy simulator before and after the apply (30 of 30 each), including a `Null` condition without which "delete all tags" on a prod volume would have been allowed ([p6-01](../../evidence/p6-01-cleanup-policy-simulator.txt)).
