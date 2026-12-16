@@ -1,0 +1,31 @@
+Lab 6 Phase 6, part 6E: planted-waste drill, result read back from AWS and CloudTrail
+Checked: 2026-12-16 (after the scheduled run of 2026-12-16 07:00 UTC). Account ID redacted. Lab measurements.
+
+Timeline (UTC)
+  2026-12-14 22:25:11  6 items planted with the CLI (laptop)
+  2026-12-14 22:25:42  run 1 (on demand, clean-up on): 3 dev items flagged, 0 cleaned       (p6-02)
+  2026-12-15 07:00     scheduled run, 8.5 h after the flag: 3 "waiting until 18:25", 0 cleaned (p6-03)
+  2026-12-16 07:00     scheduled run, 32.6 h after the flag: 3 cleaned, 0 failed             (p6-04)
+
+AWS read-back (describe calls, after the 2026-12-16 run)
+  volumes (id, state, Environment, janitor:flagged, janitor:keep):
+    vol-01de616875da352b0  NOT FOUND (InvalidVolume.NotFound): deleted
+    vol-07051cbc7bfd80e5f available prod None None
+    vol-06cb6070a471dc13d available dev None drill
+    vol-08f01da4f7e699dfa available None None None
+  Elastic IPs in the Region: 0 (planted eipalloc-00613523abf923622 released)
+  log group /lab6/drill-dev retentionInDays: 14 (set, not deleted)
+
+CloudTrail (lookup-events since 2026-12-14 22:20 UTC; event names CreateTags, TagResource, DeleteVolume,
+ReleaseAddress, PutRetentionPolicy, DeleteTags, UntagResource, DeleteLogGroup; caller shown by role):
+  2026-12-14T22:25:42Z  CreateTags         role olaolu-aws-project-cost-janitor   success  eipalloc-00613523abf923622 keys=janitor:flagged
+  2026-12-14T22:25:42Z  CreateTags         role olaolu-aws-project-cost-janitor   success  vol-01de616875da352b0 keys=janitor:flagged
+  2026-12-14T22:25:42Z  TagResource        role olaolu-aws-project-cost-janitor   success  /lab6/drill-dev keys=janitor:flagged
+  2026-12-16T07:00:43Z  DeleteVolume       role olaolu-aws-project-cost-janitor   success  vol-01de616875da352b0 
+  2026-12-16T07:00:43Z  PutRetentionPolicy role olaolu-aws-project-cost-janitor   success  /lab6/drill-dev 
+  2026-12-16T07:00:43Z  ReleaseAddress     role olaolu-aws-project-cost-janitor   success  eipalloc-00613523abf923622 
+
+Result: 3 flags + 3 clean-up actions, all by the janitor's role, all successful, at the run times above.
+No DeleteTags, UntagResource or DeleteLogGroup calls; no denied calls. The 3 survivors carry no janitor:flagged tag.
+Note: /lab6/drill-dev still carries its janitor:flagged tag after retention was set (the flag is removed as stale
+by the next run); the log group is removed by hand in 6E anyway.

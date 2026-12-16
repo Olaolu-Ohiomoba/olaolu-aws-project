@@ -1,13 +1,13 @@
 # Lab 6: FinOps: Cost Guardrails and a Cost Janitor
 
-> **Status: in progress (started 2026-12-12).** Phases 1 (design), 2 (tag standard and CI tag rule), 3 (cost estimate on pull requests), 4 (budget alerts and a daily tripwire) and 5 (cost janitor, report-only) complete; Phase 6 (planted-waste drill and dev-only clean-up) next. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
+> **Status: in progress (started 2026-12-12).** Phases 1 (design), 2 (tag standard and CI tag rule), 3 (cost estimate on pull requests), 4 (budget alerts and a daily tripwire) 5 (cost janitor, report-only) and 6 (dev-only clean-up and a planted-waste drill) complete; Phase 7 (wrap-up) next. Sections marked *planned* describe the design, not results; they are filled in from what is actually built and tested.
 > Lab measurements only; not a production system.
 
 ## 1. Summary
 
 - **Problem:** cloud spend that nobody notices and nobody owns until the bill arrives: forgotten resources keep billing, untagged resources cannot be traced to an owner, and budget alerts arrive late and do nothing.
 - **What this lab builds (planned):** a tag standard (`CostCenter`, `Expiry`) enforced by a policy-as-code rule in CI, applied to Lab 1 as well; a cost estimate on every pull request; earlier budget alerts; and a **cost janitor**, a scheduled Python (boto3) Lambda function that finds waste and untagged resources, emails a report and, for dev resources only, cleans up after a grace period.
-- **Results so far (lab measurements):** tag coverage of the resources AWS can list went from **0 of 22 to 21 of 22** (the last is an AWS-made session record); every Terraform root now carries 8 required tags, and a pull request that drops one cannot merge (Phase 2). Every pull request now gets a cost comment: a one-word instance-type change showed as **+$25 a month** before merge (Phase 3). Budget alerts now start at 50%, and a **$1-a-day tripwire** reports a forgotten resource within about a day instead of after 2; the alert email path was proven with a test budget (Phase 4). A **cost janitor** now runs every day in Lambda, report-only: in its first real run it found **4 of 4** planted waste findings exactly as predicted, changed nothing, and emailed a redacted report; its role can only read, proven by 32 IAM simulator tests (Phase 5).
+- **Results so far (lab measurements):** tag coverage of the resources AWS can list went from **0 of 22 to 21 of 22** (the last is an AWS-made session record); every Terraform root now carries 8 required tags, and a pull request that drops one cannot merge (Phase 2). Every pull request now gets a cost comment: a one-word instance-type change showed as **+$25 a month** before merge (Phase 3). Budget alerts now start at 50%, and a **$1-a-day tripwire** reports a forgotten resource within about a day instead of after 2; the alert email path was proven with a test budget (Phase 4). A **cost janitor** now runs every day in Lambda, report-only: in its first real run it found **4 of 4** planted waste findings exactly as predicted, changed nothing, and emailed a redacted report; its role can only read, proven by 32 IAM simulator tests (Phase 5). With **clean-up switched on**, a planted drill of 6 items on real AWS ended exactly as predicted: the 3 dev waste items were flagged, left alone by the scheduled run 8.5 hours later, and removed by the next one (volume deleted, Elastic IP released, log retention set), while a prod, a `janitor:keep` and an untagged volume were never touched; CloudTrail shows only the janitor's role making the 6 changes (Phase 6).
 
 ## 2. Why this lab: the problem and the evidence
 
@@ -24,7 +24,7 @@ Requirements:
 
 ## 3. Architecture
 
-*Built through Phase 5 (report-only); the clean-up arrow is Phase 6.*
+*As built through Phase 6 (clean-up on since 2026-12-14, proven by the drill on 2026-12-16).*
 
 ```mermaid
 flowchart TB
@@ -39,7 +39,7 @@ flowchart TB
     subgraph aws["AWS account, us-east-2"]
         sched[EventBridge Scheduler<br/>once a day] --> lambda[Cost janitor<br/>Lambda, Python 3.15, arm64]
         lambda -->|read| apis[EC2, CloudWatch Logs,<br/>Resource Groups Tagging API]
-        lambda -.->|"Phase 6, planned: clean up Environment=dev only,<br/>after 2 runs, not janitor:keep"| waste[(Waste:<br/>volumes, Elastic IPs,<br/>log groups without retention)]
+        lambda -->|"clean-up: Environment=dev only, not janitor:keep;<br/>run 1 flags, a run 20 h later acts"| waste[(Waste:<br/>volumes, Elastic IPs,<br/>log groups without retention)]
         lambda --> sns[SNS topic] -->|daily report| mail([Email])
         lambda --> logs[Log group<br/>14-day retention]
         trail[CloudTrail<br/>from Lab 1] -.->|records every change| waste
@@ -76,7 +76,7 @@ flowchart TB
 | 3 | Cost estimate on pull requests (Infracost) | Complete (2026-12-13) |
 | 4 | Budget alerts and a daily tripwire | Complete (2026-12-14) |
 | 5 | Cost janitor in report-only mode, with tests and IAM proof | Complete (2026-12-14) |
-| 6 | Planted-waste drill: detection, then dev-only clean-up | Planned |
+| 6 | Dev-only clean-up and a planted-waste drill | Complete (2026-12-16) |
 | 7 | Wrap-up: README, controls, cost, cleanup | Planned |
 
 ### Phase 1: design and prerequisites
@@ -230,6 +230,41 @@ No billable resources were created in this phase; budgets and their alerts are f
 
 Billable resources: the janitor itself (about $0 a month: 1 run of about 8.5 s a day, a few KB of logs) and the planted volumes for about 9 minutes (a fraction of a cent).
 
+### Phase 6: dev-only clean-up and a planted-waste drill
+
+**Goal:** let the janitor remove dev waste on its own, safely, and prove on real AWS that it removes exactly what it should and nothing else.
+
+**Design re-checked before building** (decisions P6-1 to P6-6):
+- ADR-003's layers still hold: a mode switch, dev only, a grace period, an opt-out tag, and IAM limits on top of the code. The Tagging API blind spot (Phase 5) does not matter here, because the clean-up finders ask EC2 and CloudWatch Logs directly.
+- **"Waste in 2 runs in a row" became "flagged at least 20 hours ago".** The first run tags the resource `janitor:flagged=<time>`; a later run acts only when the flag is 20 hours old. Counting runs would let a retry or an on-demand run a few minutes later meet the rule; a time cannot be met early.
+- **New gap found in design: stale flags.** A volume flagged in January, then attached, then detached again in March would be deleted at once under its old flag. So any flag on something that is no longer eligible waste is removed, and a new grace period starts. Rejected alternative: ignore flags older than N days (simpler, but still unsafe inside the window).
+- **How clean-up is switched on:** a Terraform variable, `cleanup_enabled`, sets `DRY_RUN=false` **and** creates the clean-up policy; switched off, the policy does not exist at all. Changed by pull request and laptop apply (ADR-001). The code's own default stays report-only. Rejected alternative: changing the setting in the console (no review, and code and AWS would drift apart).
+- **Drill timing:** the clean-up must be done by the next-but-one **scheduled** run, not by faking the time on the same day. Rejected alternative: a fake clock (that proves the code, which the unit tests already do, not the real grace period).
+- **After the drill, clean-up stays on** (Phase 7 decides whether the janitor is kept). Rejected alternative: back to report-only, which would prove nothing day to day.
+- **Not changed:** volumes are deleted without a snapshot first. A production janitor might keep a final snapshot; here it would create the very waste the janitor reports.
+
+| Part | What was done | Result |
+| --- | --- | --- |
+| 6-A | Design (above); decisions P6-1 to P6-6 | Agreed |
+| 6-B | [`janitor/janitor.py`](janitor/janitor.py): `act()` adds the flag, waits 20 hours, then deletes the volume, releases the Elastic IP or sets 14-day retention on the log group (never deletes a log group); removes stale flags; treats an unreadable flag as no flag (the grace period restarts); reports a failed action and carries on with the rest. `DRY_RUN` must be exactly `true` or `false`; anything else is refused. Report lines now end "Clean-up: …" (the Phase 5 wording "Phase 6 would:" is gone). On the laptop the code is always report-only. 10 new tests with a **fake clock** (21 in total) | 21/21. Run 1 flags only the 3 dev items; at 19 h 59 min it waits; at 20 h it cleans exactly 3 while a prod, a `janitor:keep` and an untagged volume survive; report-only mode writes nothing; a flag on a volume that was attached is removed, and when it is detached 30 days later it gets a **new** grace period. **5 deliberate bugs** (no grace period, stale flags never removed, report-only still cleaning, a bad flag read as very old, `janitor:keep` ignored) were each caught |
+| 6-C | [`terraform/`](terraform/): variable `cleanup_enabled` (default `true`) and a second inline policy, `cleanup-dev-only`, created only when it is `true`. Delete volume, release address and set retention **only on resources tagged `Environment=dev`**; adding a tag only on dev resources and **only the key `janitor:flagged`**; removing a tag only that key, on any resource (so a resource retagged to prod still loses an old flag). Condition keys checked in AWS's service reference. Checkov 73 passed, 0 failed, 9 skipped (as before); tag rule 11/11; package rebuilt byte-identical. Saved plan: 1 to add, 1 to change (the function: new code, `DRY_RUN` `true` → `false`); applied after review | **IAM simulator on the exact policy from the saved plan, before the apply: 30 of 30 as expected** (9 allowed, 21 denied), then **30 of 30 on the real role** after the apply. Denied include prod, untagged and `Dev` (capital D) resources, any other tag key, adding or removing `janitor:keep`, removing all tags at once, deleting a log group or a snapshot, terminating an instance, and us-east-1 ([p6-01](evidence/p6-01-cleanup-policy-simulator.txt)). Re-plan "No changes" |
+| 6-D | Planted 6 items with the CLI: 3 that should go (a dev volume, a dev Elastic IP, a dev log group without retention) and 3 that must stay (a prod volume, a dev volume with `janitor:keep`, an untagged volume). Wrote down the expected result, then ran the function once on demand | **As predicted:** 6 findings, 0 cleaned, 0 failed; the 3 dev items flagged ("clean-up from 2026-12-15 18:25 UTC at the earliest"), the other 3 reported only. Read back from AWS: flag tags on the 3 dev items only, nothing deleted, the log group still without retention ([p6-02](evidence/p6-02-run1-flagged-email.png)) |
+| 6-E | Waited for the two scheduled runs, then checked AWS and CloudTrail directly instead of trusting the janitor's own report; removed the 3 survivors and the log group by hand; leftover check | **2026-12-15 07:00 UTC** (8.5 hours after the flag): 3 dev items "waiting: grace period until 2026-12-15 18:25 UTC", nothing cleaned ([p6-03](evidence/p6-03-scheduled-run-waiting-email.png)). **2026-12-16 07:00 UTC** (32.6 hours after): "6 finding(s), **3 cleaned, 0 failed**" ([p6-04](evidence/p6-04-scheduled-run-cleaned-email.png)). Read back: dev volume gone, 0 Elastic IPs, log group kept with 14-day retention; prod, `janitor:keep` and untagged volumes still there, never flagged. **CloudTrail: exactly 6 changes, all by the janitor's role, all successful**: 3 tag calls (key `janitor:flagged` only) at the first run, then `DeleteVolume`, `ReleaseAddress` and `PutRetentionPolicy` at 07:00:43; no tag removals, no log group deletion, no denied calls ([p6-05](evidence/p6-05-drill-result-cloudtrail.txt)). After removal: 0 volumes, Elastic IPs, instances, snapshots and images; only the janitor's log group; janitor still on ([p6-06](evidence/p6-06-drill-cleanup-leftover-check.txt)) |
+
+**Problems and findings in Phase 6:**
+
+| Problem / finding | Cause | Fix / lesson |
+| --- | --- | --- |
+| "Only the `janitor:flagged` key" could have allowed removing **every** tag | `DeleteTags` without a tag list deletes all of a resource's tags; then `aws:TagKeys` is absent, and IAM's "for all values" test is **true** when there are no values | A `Null` condition makes the key mandatory. Proven: with it removed, the simulator **allows** "delete all tags on a prod volume" ([p6-01](evidence/p6-01-cleanup-policy-simulator.txt)) |
+| On the real role, 6 of 30 simulator cases (all EC2, all expected "allowed") came back as **explicit** deny | The account's Organizations policy denies EC2 actions when the Region is unknown, and the simulator sends no Region unless told (`AllowedByOrganizations: false`). The draft policy, tested alone, had passed | Region given in every case, taken from the resource's ARN: 30 of 30 on both. A real API call always carries its Region. Lesson: an explicit deny cannot come from a policy without Deny statements, so look above the role |
+| One of the 5 deliberate bugs first "passed" | My script changed nothing: the text it looked for appeared twice in the file, so it refused | Re-done with a unique match: 10 tests failed. A deliberate bug that was never applied looks exactly like a test that cannot fail |
+| A moto test crashed detaching a volume | moto needs the instance ID for `DetachVolume`; real AWS does not | Test passes the instance ID |
+| `aws login` session expired before the first AWS step | Session lifetime | Logged in again; nothing had run against AWS |
+
+**Known limits:** the janitor cleans only 3 kinds of waste; instances, snapshots, images and expired resources stay report-only. The run that acts does not remove its own flag: the cleaned log group still carried `janitor:flagged` until the next run would remove it as stale (harmless, but one run later than it could be). A wrong `Environment=dev` tag on a resource someone still needs would let it be cleaned after 20 hours (the `janitor:keep` tag and the daily email are the safeguards). The grace period is measured from the flag, so a resource can be up to about a day older than 20 hours when it goes (runs are daily). Volumes are deleted without a final snapshot.
+
+Billable resources in this phase: one Elastic IP for about 32.6 hours (planted 2026-12-14 22:25 UTC, released by the janitor 2026-12-16 07:00 UTC) and 4 planted 1 GB volumes for up to 36.5 hours (the 3 survivors were removed by hand at 10:55 UTC). About $0.17 at list prices, within the Phase 1 estimate of about $0.25.
+
 ## 7. Testing and validation
 
 | Test | Expected | Actual | Evidence |
@@ -254,16 +289,25 @@ Billable resources: the janitor itself (about $0 a month: 1 run of about 8.5 s a
 | First real run, empty account | no findings, matching a CLI check | 0 findings, coverage 21 of 21 | [p5-02](evidence/p5-02-janitor-local-run.txt) |
 | First Lambda run with 3 planted items | 4 findings written down beforehand; nothing changed; email | 4 of 4; nothing changed; email received, redacted | [p5-10](evidence/p5-10-janitor-first-run.txt), [p5-11](evidence/p5-11-janitor-report-email.png) |
 
-*Planned (Phase 6):* clean-up conditions proven with the simulator; the planted-waste drill with a resource that must be left alone.
+| Janitor tests with clean-up, fake clock (CI, Python 3.15) | all pass | 21/21 | [tests](janitor/tests/test_janitor.py) |
+| The same tests with 5 deliberate clean-up bugs (scratch copy) | each caught | 5 of 5 | Phase 6-B |
+| Clean-up policy in the IAM simulator, **before** apply (policy taken from the saved plan) | 9 allowed, 21 denied | 30 of 30 | [p6-01](evidence/p6-01-cleanup-policy-simulator.txt) |
+| The same policy without its `Null` condition | "delete all tags on a prod volume" allowed (the trap is real) | allowed | [p6-01](evidence/p6-01-cleanup-policy-simulator.txt) |
+| Clean-up policy on the real role, after apply | same 30 cases | 30 of 30 (with the Region given; see Phase 6 problems) | [p6-01](evidence/p6-01-cleanup-policy-simulator.txt) |
+| Drill run 1 (on demand, clean-up on), 6 planted items | 6 findings; 3 dev items flagged; nothing deleted | as expected; read back from AWS | [p6-02](evidence/p6-02-run1-flagged-email.png) |
+| Scheduled run 8.5 hours after the flag | 3 dev items "waiting"; nothing cleaned | as expected | [p6-03](evidence/p6-03-scheduled-run-waiting-email.png) |
+| Scheduled run 32.6 hours after the flag | exactly 3 cleaned, 0 failed; prod, `janitor:keep` and untagged volumes still there | as expected; read back from AWS | [p6-04](evidence/p6-04-scheduled-run-cleaned-email.png), [p6-05](evidence/p6-05-drill-result-cloudtrail.txt) |
+| CloudTrail after the clean-up | the 3 flags and 3 actions, made by the janitor's role; nothing else | 6 of 6, all successful; no tag removal, no log group deletion, no denied call | [p6-05](evidence/p6-05-drill-result-cloudtrail.txt) |
+| Leftover check after removing the survivors | nothing left from the drill | 0 volumes, Elastic IPs, instances, snapshots, images; only the janitor's log group | [p6-06](evidence/p6-06-drill-cleanup-leftover-check.txt) |
 
 ## 8. Failure and recovery
 
-*Planned drill:* plant an unattached volume, an unassociated Elastic IP and a log group without retention, all tagged dev; the first run reports them; the second run cleans them up; an identical resource without the dev tag, or with `janitor:keep`, must be left alone.
+**Planted-waste drill (Phase 6):** an unattached volume, an unassociated Elastic IP and a log group without retention, all tagged dev, plus three volumes that must be left alone (prod, `janitor:keep`, untagged). Run 1 flagged exactly the 3 dev items and changed nothing else; the scheduled run 8.5 hours later waited; the next one, 32.6 hours after the flag, removed exactly the 3 dev items, and the 3 others were never touched (section 7). **Recovery:** a mistaken clean-up is stopped by adding `janitor:keep` (any time before the grace period ends) or by switching clean-up off with `cleanup_enabled = false`, which removes the permission itself. A deleted volume cannot be recovered (no final snapshot, a known limit).
 
 ## 9. Security considerations
 
 **Built (Phase 5):** the janitor's role can only read (EC2, CloudWatch Logs and the Tagging API, in us-east-2), write its own logs and publish to its own topic; 32 simulator tests prove it. Two layers keep it in one Region: its own condition and the account-level Organizations policy. The code refuses to run unless `DRY_RUN=true`. The scheduler's role may invoke only the janitor, not any function (AWS's example allows all). Both roles trust their AWS service only for this account (`aws:SourceAccount`). No credentials or tokens are stored: the report goes by SNS, and the email address stays in a git-ignored file. The report redacts account IDs itself. Lambda's package carries pinned, reviewed code; CI tests it on the same Python version.
-*Planned (Phase 6):* delete and release permissions only for resources tagged `Environment=dev`; tagging only with the `janitor:flagged` key; every action recorded by CloudTrail.
+**Built (Phase 6):** clean-up permissions sit in a separate policy that exists only while clean-up is switched on. Delete, release and retention changes are allowed only on resources tagged `Environment=dev`; the janitor may add only the `janitor:flagged` tag, only on dev resources, and remove only that tag, so it can never add or remove `janitor:keep`, change `Environment` or wipe a resource's tags. 30 simulator cases prove it before and after the apply. The code applies the same rules a second time (`decide()`), and only after a 20-hour grace period. CloudTrail recorded every change the janitor made, under its own role name, so each deletion can be traced to it ([p6-05](evidence/p6-05-drill-result-cloudtrail.txt)).
 
 ## 10. Controls and compliance
 
@@ -284,7 +328,12 @@ Implements controls aligned to NIST SP 800-53 Rev. 5 (IDs checked against the OS
 | The janitor and its scheduler get only the access they need, proven with the IAM simulator | AC-6 Least Privilege | 5 | p5-08 |
 | The janitor's safety rules are tested in CI, and the test is shown to fail on a dangerous change | SA-11 Developer Testing and Evaluation | 5 | p5-03, p5-04, p5-04b, p5-05 |
 
-*Planned:* clean-up controls (Phase 6).
+| Clean-up permissions reach only dev-tagged waste and only the janitor's own flag tag, and exist only while clean-up is on | AC-6 Least Privilege; AC-3(13) Attribute-based Access Control | 6 | p6-01 |
+| Automatic changes are restricted: switched on only by a reviewed change, dev only, opt-out tag honoured, 20-hour grace period, email to a person | CM-5 Access Restrictions for Change | 6 | p6-01, p6-02 |
+| The clean-up rules are tested with a fake clock, and the tests catch 5 deliberate dangerous bugs | SA-11 Developer Testing and Evaluation | 6 | janitor tests |
+
+| Automatic clean-up was proven on real AWS before being left on: predicted, then observed across two scheduled runs, with resources that had to survive | CM-3(2) Testing, Validation, and Documentation of Changes | 6 | p6-02, p6-03, p6-04, p6-05 |
+| Every change the janitor makes is recorded under its own identity | AU-12 Audit Record Generation (the Lab 1 trail) | 6 | p6-05 |
 
 ## 11. Cost by design
 
@@ -297,8 +346,8 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 | SNS email | first 1,000 per month free, then $2.00 per 100,000 | about 30 a month | $0 |
 | CloudWatch Logs | $0.50 per GB ingested; $0.03 per GB-month stored | a few KB a day, 14-day retention | under $0.01 per month |
 | AWS Budgets alerts | free (budgets without actions) | 4 alerts on the monthly budget, 1 on the daily budget; a test budget for 20 minutes | $0 |
-| Planted gp3 volumes | $0.08 per GB-month | Phase 5: 2 × 1 GB for about 9 minutes; Phase 6: 1 GB for about 2 days | a fraction of a cent; about $0.01 |
-| Planted idle Elastic IP | $0.005 per hour | about 48 hours | about $0.24 |
+| Planted gp3 volumes | $0.08 per GB-month | Phase 5: 2 × 1 GB for about 9 minutes; Phase 6: 4 × 1 GB for about 1.5 days | a fraction of a cent; about $0.01 |
+| Planted idle Elastic IP | $0.005 per hour | Phase 6: about 33 hours (planted 22:25 UTC, released by the 07:00 UTC run two days later) | about $0.17 |
 
 | Infracost CI/CD | free tier, 1,000 runs a month | one run per pull request push | $0 |
 
@@ -308,7 +357,7 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 
 ## 12. Cleanup
 
-**Phase 5:** the 3 planted items were removed about 9 minutes after creation; a leftover check found 0 volumes, Elastic IPs, instances and snapshots, and only the janitor's own log group ([p5-10](evidence/p5-10-janitor-first-run.txt)). *Planned:* planted resources removed and checked after the Phase 6 drill; at the end of the lab, keep or destroy the janitor (decided in Phase 7), then `terraform state list` empty and a leftover check.
+**Phase 5:** the 3 planted items were removed about 9 minutes after creation; a leftover check found 0 volumes, Elastic IPs, instances and snapshots, and only the janitor's own log group ([p5-10](evidence/p5-10-janitor-first-run.txt)). **Phase 6:** the janitor removed the 3 dev items itself; the 3 survivors and the log group were removed by hand after the checks; leftover check: 0 volumes, Elastic IPs, instances, snapshots and images, only the janitor's log group, no `janitor:flagged` tags ([p6-06](evidence/p6-06-drill-cleanup-leftover-check.txt)). *Planned:* at the end of the lab, keep or destroy the janitor (decided in Phase 7), then `terraform state list` empty and a leftover check.
 
 ## 13. Results: before and after
 
@@ -323,8 +372,11 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 | Budget alert email path tested | never | proven (test budget, email received) |
 | Waste found automatically | never (a manual 15-category check after each Lab 2 session) | every day at 07:00 UTC; first real run found 4 of 4 planted findings |
 | Janitor role's permission to change anything | (did not exist) | none: 32 of 32 simulator tests as expected |
+| Dev waste removed automatically | never (by hand, if someone remembered) | flagged on the first run, removed by the scheduled run after a 20-hour grace period: 3 of 3 in the drill |
+| Resources that must not be removed (prod, `janitor:keep`, untagged) | (no clean-up existed) | 3 of 3 untouched in the drill; 21 of 21 deny cases in the simulator |
+| Who can see what the janitor did | (nothing to see) | every change in CloudTrail under the janitor's role, plus a daily email |
 
-*More rows from later phases.*
+*Phase 7 adds the final summary.*
 
 ## 14. Lessons learned
 
@@ -340,7 +392,12 @@ List prices verified with the AWS Price List API for us-east-2 on 2026-12-12 ([p
 - **An empty result proves little.** The janitor's first real run found nothing, which was true; only planted waste, with the expected report written down first, showed that it detects anything (Phase 5).
 - **Predict the blind spot, then watch for it.** The untagged volume was missing from the tag report exactly as predicted; knowing a tool's limit in advance turns it from a surprise into a documented gap.
 - **Tests that only pass are half a test.** Three deliberate bugs and a red CI run showed the janitor's tests can fail on the things that matter.
+- **Check that a deliberate bug was actually applied.** One of the Phase 6 mutations silently changed nothing and the tests "passed"; it looked exactly like a test that cannot fail (Phase 6).
+- **"Only this tag key" needs a `Null` condition.** IAM's "for all values" is true when there are no values, so a delete-tags call with no list would have wiped every tag on a prod volume. The simulator showed the trap before AWS did.
+- **An explicit deny you didn't write comes from above.** The real role's surprise denies came from the account's organisation policy, not the role; the simulator needs the Region to answer like a real call.
+- **Trust the system, not the tool's own report.** The janitor's email said "3 cleaned"; AWS read-backs and CloudTrail showed what actually changed, and who changed it.
+- **A grace period is a time, not a count.** Counting runs can be met early by a retry; a timestamp on the resource cannot.
 
 ## 15. Next
 
-*To be filled in.*
+**Phase 7 (wrap-up):** final README review, control and cost review (including the private Cost Explorer check at the end of the lab), a decision to keep or destroy the janitor, career outputs and the final guide. Possible improvements to consider there: remove a flag in the same run that acts; per-service tag checks for never-tagged resources; lock all janitor dependencies, not only boto3; an optional final snapshot before a volume is deleted.
