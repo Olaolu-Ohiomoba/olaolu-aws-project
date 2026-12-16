@@ -90,7 +90,7 @@ Lab README: [labs/02-web-tier/README.md](../../labs/02-web-tier/README.md#10-con
 
 ## Lab 6: FinOps: cost guardrails and a cost janitor
 
-Lab README: [labs/06-finops/README.md](../../labs/06-finops/README.md#10-controls-and-compliance). NIST IDs and titles checked against the OSCAL catalogue (Rev. 5.2.0) on 2026-12-12 (6.01–6.04) and 2026-12-13 (6.05–6.06) and 2026-12-14 (6.07–6.11).
+Lab README: [labs/06-finops/README.md](../../labs/06-finops/README.md#10-controls-and-compliance). NIST IDs and titles checked against the OSCAL catalogue (Rev. 5.2.0) on 2026-12-12 (6.01–6.04), 2026-12-13 (6.05–6.06), 2026-12-14 (6.07–6.11) and 2026-12-16 (6.12–6.17).
 
 | # | Control (plain English) | NIST SP 800-53 Rev. 5 | CIS item (by title) | Phase | How it is enforced | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -110,6 +110,7 @@ Lab README: [labs/06-finops/README.md](../../labs/06-finops/README.md#10-control
 | 6.14 | The clean-up rules are tested with a fake clock, and the tests are shown to catch dangerous bugs | SA-11 Developer Testing and Evaluation | n/a | 6 | `lab6-checks` job: 21 tests against moto (grace period at 19 h 59 min and 20 h, survivors, stale flags, report-only writes nothing, bad flags); 5 deliberate bugs on a scratch copy each caught | [tests](../../labs/06-finops/janitor/tests/test_janitor.py) |
 | 6.15 | Automatic clean-up was proven on real AWS before being left on: result predicted, then observed across two scheduled runs, with resources that had to survive | CM-3(2) Testing, Validation, and Documentation of Changes | n/a | 6 | Planted 6 items (3 dev waste; prod, `janitor:keep` and untagged volumes). Run 1 flagged only the 3 dev items; the scheduled run 8.5 h later waited; the next, 32.6 h after the flag, removed exactly the 3; the 3 others never flagged or touched; leftover check clean | [p6-02](../../labs/06-finops/evidence/p6-02-run1-flagged-email.png), [p6-03](../../labs/06-finops/evidence/p6-03-scheduled-run-waiting-email.png), [p6-04](../../labs/06-finops/evidence/p6-04-scheduled-run-cleaned-email.png), [p6-06](../../labs/06-finops/evidence/p6-06-drill-cleanup-leftover-check.txt) |
 | 6.16 | Every change the janitor makes is recorded under its own identity | AU-12 Audit Record Generation | n/a | 6 | The Lab 1 CloudTrail trail recorded all 6 drill changes (3 `janitor:flagged` tag calls, `DeleteVolume`, `ReleaseAddress`, `PutRetentionPolicy`) under role `olaolu-aws-project-cost-janitor`; no other change calls, no denied calls | [p6-05](../../labs/06-finops/evidence/p6-05-drill-result-cloudtrail.txt) |
+| 6.17 | The deployed janitor package is a reproducible baseline: every library pinned to an exact version, and a rebuild is byte-identical to what runs in AWS | CM-2 Baseline Configuration | n/a | 7 | `janitor/constraints.txt` pins all 7 packaged libraries (a rebuild had drifted when only boto3 was pinned); `build.py` builds with fixed timestamps and sorted files; Terraform proposes a code update only when the package's hash changes | [p7-01](../../labs/06-finops/evidence/p7-01-expiry-tag-apply.txt) |
 
 ## Labs 3–5, 7–8
 

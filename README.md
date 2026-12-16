@@ -29,7 +29,7 @@ Method notes: a large sample of the most relevant postings, not all listings; sk
 | 3 | Kubernetes platform: limits, autoscaling, GitOps | Runaway workloads and unsafe releases | Planned |
 | 4 | Observability and incident response | Outages found by customers first | Planned |
 | 5 | Identity, least privilege and auto-remediation | Excessive access and undetected misconfiguration | Planned |
-| 6 | [FinOps: cost guardrails and a cost janitor](labs/06-finops/) | Surprise cloud bills | **In progress** (started 2026-12-12): Phases 1–6 complete: design; a tag standard enforced by a custom CI rule (tag coverage 0 → 21 of 22 resources); a cost estimate on every pull request (Infracost); earlier budget alerts and a $1-a-day tripwire; a daily cost janitor (Python Lambda) that cleans up dev waste after a 20-hour grace period, limited by IAM to dev-tagged resources and proven with a planted-waste drill (3 removed, 3 that had to survive untouched, every change in CloudTrail); next the wrap-up |
+| 6 | [FinOps: cost guardrails and a cost janitor](labs/06-finops/) | Surprise cloud bills | **Complete** (2026-12-12 to 2026-12-16): a tag standard enforced by a custom CI rule (tag coverage 0 → 21 of 22 resources); a cost estimate on every pull request (Infracost); earlier budget alerts and a $1-a-day tripwire; a daily cost janitor (Python Lambda) that cleans up dev waste after a 20-hour grace period, limited by IAM to dev-tagged resources and proven with a planted-waste drill (3 removed, 3 that had to survive untouched, every change in CloudTrail); kept running after the lab |
 | 7 | Backup, disaster recovery and region rebuild | Untested backups | Planned |
 | 8 | Azure landing zone governance (optional) | An ungoverned Azure subscription | Planned |
 

@@ -1,0 +1,57 @@
+Lab 6 Phase 7B: janitor Expiry tag permanent -> 2027-05-29 (P7-2), laptop apply, 2026-12-16
+Account ID redacted as <ACCOUNT_ID>; email address never printed.
+
+== Package: all 7 libraries pinned (janitor/constraints.txt)
+Rebuild before pinning: sha256 3aab0691... (urllib3 2.8.1 instead of the deployed 2.8.0)
+Rebuild after pinning (twice): build/janitor.zip: 2285 files, 18.2 MB, sha256 59c22d85c8a5e673... = deployed package
+Tests from requirements-dev.txt in a fresh venv: Ran 21 tests ... OK (urllib3 2.8.0)
+
+== Plan (saved, tfplan)
+  # data.aws_iam_policy_document.janitor will be read during apply
+  # aws_cloudwatch_log_group.janitor will be updated in-place
+  # aws_iam_role.janitor will be updated in-place
+  # aws_iam_role.scheduler will be updated in-place
+  # aws_iam_role_policy.janitor will be updated in-place
+  # aws_lambda_function.janitor will be updated in-place
+  # aws_sns_topic.report will be updated in-place
+Plan: 0 to add, 6 to change, 0 to destroy.
+
+== Apply (started 2026-12-16T12:56:21Z)
+aws_cloudwatch_log_group.janitor: Modifying... [id=/aws/lambda/olaolu-aws-project-cost-janitor]
+aws_iam_role.scheduler: Modifying... [id=olaolu-aws-project-cost-janitor-scheduler]
+aws_iam_role.janitor: Modifying... [id=olaolu-aws-project-cost-janitor]
+aws_sns_topic.report: Modifying... [id=arn:aws:sns:us-east-2:<ACCOUNT_ID>:olaolu-aws-project-cost-janitor]
+aws_cloudwatch_log_group.janitor: Modifications complete after 1s [id=/aws/lambda/olaolu-aws-project-cost-janitor]
+aws_sns_topic.report: Modifications complete after 1s [id=arn:aws:sns:us-east-2:<ACCOUNT_ID>:olaolu-aws-project-cost-janitor]
+aws_iam_role.scheduler: Modifications complete after 1s [id=olaolu-aws-project-cost-janitor-scheduler]
+aws_iam_role.janitor: Modifications complete after 1s [id=olaolu-aws-project-cost-janitor]
+aws_lambda_function.janitor: Modifying... [id=olaolu-aws-project-cost-janitor]
+aws_lambda_function.janitor: Modifications complete after 1s [id=olaolu-aws-project-cost-janitor]
+Apply complete! Resources: 0 added, 5 changed, 0 destroyed.
+
+== Re-plan
+No changes. Your infrastructure matches the configuration.
+exit code: 0
+== State: resource-level tags (expect {})
+aws_lambda_function.janitor:     tags                           = {}
+aws_iam_role.janitor:     tags                  = {}
+aws_sns_topic.report:     tags                                     = {}
+== Expiry tag read back from AWS
+lambda: 2027-05-29
+role janitor: 2027-05-29
+role scheduler: 2027-05-29
+sns topic: 2027-05-29
+log group: 2027-05-29
+== Lambda code and mode unchanged
+WcIthcil5nMs6bAd6wQ+7cJwITPZwd4mbvPW+syd8qA=	false	Active
+(before: WcIthcil5nMs6bAd6wQ+7cJwITPZwd4mbvPW+syd8qA= = hex 59c22d85..., DRY_RUN false)
+== Inline policy fingerprints (before / after)
+report-only before: a9daec204292899d
+cleanup-dev-only before: 7d3895c57f0fb8a5
+invoke-janitor before: a997af2dc86506ef
+report-only after: a9daec204292899d
+cleanup-dev-only after: 7d3895c57f0fb8a5
+invoke-janitor after: a997af2dc86506ef
+== CloudTrail (IAM events in us-east-1) since 2026-12-16T12:56:21Z, checked 13:05Z (after delivery delay)
+TagRole: 2   PutRolePolicy: 0   UpdateAssumeRolePolicy: 0   DeleteRolePolicy: 0
+(checked straight after the apply, TagRole was still 0: CloudTrail delivery delay of a few minutes)
