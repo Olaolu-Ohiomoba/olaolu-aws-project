@@ -1,6 +1,6 @@
 # Lab 3: Kubernetes Platform: Resource Limits, Autoscaling and GitOps
 
-> **Status: Phase 1 (design) complete (2026-12-18); Phase 2 (tools and cluster as code) next.** Nothing is built yet; sections below marked *planned* describe the agreed design and are rewritten as each phase is built and tested.
+> **Status: Phase 2 (tools and cluster as code) complete (2026-12-19); Phase 3 (container and image CI) next.** The cluster is built from code each session; no workloads yet; sections below marked *planned* describe the agreed design and are rewritten as each phase is built and tested.
 > Local lab cluster (kind) on a laptop; lab measurements only; not a production system.
 
 ## 1. Summary
@@ -78,10 +78,10 @@ flowchart TB
 
 ## 5. Prerequisites
 
-*Planned; versions pinned when installed (Phase 2 onward).*
-
 - Lab 1 complete (repository, branch protection, required checks); Lab 2's app (`labs/02-web-tier/ansible/roles/webapp/files/app.py`).
-- Workstation: WSL 2 (Ubuntu 24.04), Docker Desktop with WSL integration, kind (v0.33.0 or later), kubectl, Helm; Kubernetes 1.36 node image pinned by digest. Measured memory budget recorded in Phase 2.
+- Workstation: WSL 2 (Ubuntu 24.04) and Docker Desktop with WSL integration (engine 29.10.1), running.
+- Tools, installed by [`cluster/install-tools.sh`](cluster/install-tools.sh) from the pins in [`cluster/versions.env`](cluster/versions.env) (SHA-256 checked; Helm's signature checked): kind v0.33.0, kubectl v1.36.8, Helm v4.3.3. Node image Kubernetes v1.36.4, pinned by digest.
+- Laptop budget (measured in Phase 2): the empty 3-node cluster uses about 0.85 GiB of the 15.5 GiB Docker can use.
 - No AWS resources and no AWS credentials, except in the optional EKS phase.
 
 ## 6. Implementation
@@ -89,7 +89,7 @@ flowchart TB
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 1 | Design: scope, decisions, fact checks, README skeleton, ADRs | Complete (2026-12-18) |
-| 2 | Tools and cluster as code; memory measured; NetworkPolicy enforcement test | Planned |
+| 2 | Tools and cluster as code; memory measured; NetworkPolicy enforcement test | Complete (2026-12-19) |
 | 3 | Container and image CI: Dockerfile, leaking test job, Trivy, registry | Planned |
 | 4 | Helm chart and team guardrails (quotas, limits, network rules, Pod Security) | Planned |
 | 5 | GitOps with Argo CD and policy as code with Kyverno, tested in CI | Planned |
@@ -113,7 +113,7 @@ flowchart TB
 | Fact | Effect on the design |
 | --- | --- |
 | kind v0.33.0 ships node images for Kubernetes 1.37 (default), 1.36, 1.35 and 1.34, and asks for images to be pinned by digest | Use a 1.36 node image pinned `@sha256`, if Kyverno 1.20 supports 1.36 (checked at install) (C-4) |
-| kind's documentation does not confirm that its default network plugin (kindnet) enforces NetworkPolicy | Prove enforcement with a deny test in Phase 2; Calico is the fallback (C-1) |
+| kind's documentation does not confirm that its default network plugin (kindnet) enforces NetworkPolicy. **Corrected in Phase 2:** kind's v0.24.0 release notes (2024-08-15) do announce it (through kube-network-policies); only the current documentation pages had been read | Prove enforcement with a deny test in Phase 2; Calico is the fallback (C-1). Proven in Phase 2: enforced, no Calico |
 | The Trivy GitHub actions' version tags were force-pushed to malicious code in March 2026 (CVE-2026-33634) | Install the Trivy binary pinned and checksum-verified; no Trivy actions (C-3) |
 | A new GitHub Container Registry package is private; making it public cannot be undone | Make it public after the first push, with explicit approval, so kind can pull without a token (C-2) |
 | The LimitRange admission step changes pods before validating webhooks such as Kyverno run | Kyverno also checks the original manifests in CI, where no LimitRange has filled in limits (ADR-004) |
@@ -123,9 +123,53 @@ flowchart TB
 
 **Problems found while designing (fixed before any code):** port-forward sends all load-test traffic to one pod, so the autoscaling test would be wrong (k6 moved into the cluster); a pull request opened by the CI token does not trigger required checks (deploys are normal PRs instead); without RBAC, "Git is the only way to change the cluster" would not be true (RBAC added).
 
+### Phase 2: tools and cluster as code
+
+**Goal:** every session builds the same cluster from code, in a known time and memory budget, with tools whose versions are pinned and verified; and find out, by testing, whether NetworkPolicy is enforced.
+
+| Part | What was done | Result |
+| --- | --- | --- |
+| 2-A | Design P2-1 to P2-7: tools installed by a script from pinned checksums; kubectl within one minor version of the cluster; cluster config and `up`/`down` scripts in Git; memory measured; a NetworkPolicy test that can fail; a new CI job | Agreed; earlier decisions re-checked (ADR-001 and B-4 hold; Kubernetes 1.36 depended on Kyverno support) |
+| 2-B | Versions and facts checked in release pages and official documentation (2026-12-18/19) | kind v0.33.0 is still the latest; kubectl v1.36.8; Helm v4.3.3 (checksum on the download site and in the release notes agree; GPG signature published); **Kyverno 1.20 supports Kubernetes 1.34 to 1.37** (C-4 confirmed); kind announced NetworkPolicy support in v0.24.0 (corrects Phase 1). Kubernetes 1.38 exists, but kind has no 1.38 node image: 1.36 kept |
+| 2-C | [`cluster/install-tools.sh`](cluster/install-tools.sh) and [`cluster/versions.env`](cluster/versions.env): downloads over HTTPS only, checks each SHA-256, checks Helm's signature in a throwaway keyring against a pinned key fingerprint, installs into `~/.local/bin` only after every check passed | Two failure tests (wrong kind checksum; wrong Helm signing key): each stopped with an error, exit 1, nothing installed. Real run: all checks OK ([p2-01](evidence/p2-01-tool-install.txt)) |
+| 2-D | [`cluster/kind-config.yaml`](cluster/kind-config.yaml) (cluster `lab3`: 1 control plane, 2 workers), [`cluster/up.sh`](cluster/up.sh) (pre-flight checks, create, wait for Ready, check each node's image digest, time, memory) and [`cluster/down.sh`](cluster/down.sh) (delete, check nothing is left) | Ready in 318 s the first time (node image download), **38–40 s** after that; 3 nodes v1.36.4; digest check 3 of 3; **about 855 MiB** for the idle cluster; `down` in 1–3 s with 0 containers left ([p2-02](evidence/p2-02-cluster-up.txt), [p2-03](evidence/p2-03-memory.txt), [p2-05](evidence/p2-05-cluster-down.txt)) |
+| 2-E | [`tests/netpol-test.sh`](tests/netpol-test.sh): a server and two clients in three namespaces (pods meet Pod Security `restricted` and have limits); no policy, then default-deny, then an allow rule for one namespace | **6 of 6 checks passed**: both clients connect with no policy; both are blocked (TIMEOUT) by default-deny; only the allowed namespace connects again. kindnet enforces NetworkPolicy; Calico not needed (C-1 closed) ([p2-04](evidence/p2-04-netpol-test.txt)) |
+| 2-F | New CI job `lab3-checks` in `.github/workflows/terraform-pr.yml`: shellcheck v0.12.0 (pinned, SHA-256 checked) on every Lab 3 script, and [`tests/check-pins.sh`](tests/check-pins.sh) (every tool has a SHA-256, every image a digest, the kind config sets no image of its own) | shellcheck found 4 real bugs (below), fixed; pin check: 6 of 6 OK on the real file, 3 of 3 planted problems reported in a failure test; local run of every job step OK; Checkov on the workflow: 0 failed. Scripts re-run after the fixes: same results |
+| 2-G | Phase 2 write-up, evidence, knowledge check, pull request with a failure test | *in progress* |
+
+**Measurements (lab measurements, 2026-12-19):**
+
+| Measurement | Result |
+| --- | --- |
+| `up.sh`, first run (includes downloading the node image) | 318 s |
+| `up.sh`, image cached (3 runs) | 38 s, 38 s, 40 s |
+| Idle memory, 3 node containers | control plane 592 MiB, workers about 131 MiB each: about 855 MiB in total (estimate before measuring: 1.5–2.5 GiB) |
+| `down.sh` | 1–3 s; 0 containers and no kubectl context left |
+| NetworkPolicy test | 6 of 6 checks, about 95 s including setup and clean-up |
+
+**Problems found and fixed:**
+
+| Problem | Cause | Fix |
+| --- | --- | --- |
+| The node containers showed only `kindest/node:v1.36.4`, so `docker ps` could not prove the pinned digest was used | kind names the containers by tag; Docker stores this image by digest only | `up.sh` compares each node container's image ID with the pinned digest and stops on a mismatch (3 of 3 OK) |
+| shellcheck SC2337 in 4 places: `cmd \| grep -q …` under `set -o pipefail` | `grep -q` exits at the first match; the command writing into the pipe can then fail, and `pipefail` turns a correct match into a random failure (`up.sh` could have refused a correct kind version) | `grep -q … <<<"$(cmd)"`: no pipe |
+| shellcheck could not follow `source versions.env` | the `source=` hint is read relative to where shellcheck runs | `# shellcheck source=SCRIPTDIR/...` |
+| gitleaks (generic-api-key) flagged `HELM_SIGNING_KEY_FPR` in `versions.env` before the push | The name contains `KEY` next to a long random-looking value; the value is the fingerprint of Helm's **public** release-signing key, published in Helm's `KEYS` file, not a secret | One-line `# gitleaks:allow` marker with the reason on that line (reviewed exception, only this line); not a renamed variable, which would hide the finding instead of recording the decision |
+| shellcheck publishes no checksum file | — | Pinned the SHA-256 GitHub records for the release file (matched a download). Weaker than a checksum published by the authors: catches a changed or tampered download, not a bad upload. Accepted for a linter in a read-only job with no secrets |
+
+**Not tested:** `up.sh` refusing a cluster that already exists, and the digest check failing on a wrong image (both simple comparisons).
+
 ## 7. Testing and validation
 
-*Planned:* app unit tests (including Lab 2's); image scan; Helm lint and manifest validation; Kyverno policy tests with good and bad manifests (100% of bad ones rejected); a NetworkPolicy deny test; an RBAC `kubectl auth can-i` matrix; a k6 load test (2 pods to the autoscaler maximum and back); a full rebuild of the cluster from Git, timed.
+| Test | Phase | Result | Evidence |
+| --- | --- | --- | --- |
+| Tool install stops on a wrong checksum and on a wrong signing key (nothing installed) | 2 | Passed (2 of 2 failure tests) | [p2-01](evidence/p2-01-tool-install.txt) |
+| Cluster from code: 3 nodes Ready, pinned image digest on every node | 2 | Passed (4 runs) | [p2-02](evidence/p2-02-cluster-up.txt) |
+| NetworkPolicy enforced (no policy / default-deny / selective allow) | 2 | Passed (6 of 6, twice) | [p2-04](evidence/p2-04-netpol-test.txt) |
+| `down.sh` leaves no containers or context | 2 | Passed | [p2-05](evidence/p2-05-cluster-down.txt) |
+| shellcheck and pin check (`lab3-checks`); pin check reports planted problems | 2 | Passed locally; on the pull request: *pending* | — |
+
+*Planned:* app unit tests (including Lab 2's); image scan; Helm lint and manifest validation; Kyverno policy tests with good and bad manifests (100% of bad ones rejected); an RBAC `kubectl auth can-i` matrix; a k6 load test (2 pods to the autoscaler maximum and back); a full rebuild of the cluster from Git, timed.
 
 ## 8. Failure and recovery
 
@@ -148,7 +192,7 @@ flowchart TB
 
 ## 12. Cleanup
 
-*Planned:* `kind delete cluster` at the end of every session; check that no kind containers remain (`docker ps`). The registry keeps the images (public, free).
+Every session ends with [`cluster/down.sh`](cluster/down.sh): it deletes the cluster and fails unless no kind containers and no `kind-lab3` kubectl context are left (verified in every Phase 2 session, [p2-05](evidence/p2-05-cluster-down.txt)). The node image stays in Docker's local cache (about 1 GB) so the next `up` takes about 40 s. *Planned:* the registry keeps the images (public, free).
 
 ## 13. Results: before and after
 
@@ -160,4 +204,4 @@ flowchart TB
 
 ## 15. Next
 
-Phase 2: install and verify the tools (pinned, checksums checked), create the cluster from code, measure its memory use, and prove whether NetworkPolicy is enforced.
+Phase 3: the Lab 2 app as a container image (optional `APP_SERVER_NAME` setting, non-root Dockerfile), the leaking test job, Trivy installed as a verified binary, image build and scan on every pull request, push to GitHub Container Registry on merge, and a failure test with a known vulnerability.
