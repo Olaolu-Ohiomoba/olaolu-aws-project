@@ -22,3 +22,6 @@ if grep -qx "${ctx}" <<<"$(kubectl config get-contexts -o name 2>/dev/null)"; th
   fail "kubeconfig context ${ctx} still present"
 fi
 echo "Kubeconfig context ${ctx}: removed"
+
+# FAILURE TEST (Lab 3 Phase 2G): reintroduces SC2337; reverted in the next commit
+if kind get clusters 2>/dev/null | grep -qx "${cluster}"; then echo "still listed"; fi
