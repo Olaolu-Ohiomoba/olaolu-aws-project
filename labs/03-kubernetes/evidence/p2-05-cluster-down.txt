@@ -1,0 +1,20 @@
+Lab 3 Phase 2, part 2D: cluster deleted at the end (labs/03-kubernetes/cluster/down.sh). 2026-12-19.
+
+== After run 1 ==
+Deleting cluster "lab3" ...
+Deleted nodes: ["lab3-worker" "lab3-worker2" "lab3-control-plane"]
+Deleted in 3 s
+Node containers left: 0
+Kubeconfig context kind-lab3: removed
+exit code: 0
+
+== After run 2 (session end) ==
+Deleting cluster "lab3" ...
+Deleted nodes: ["lab3-worker2" "lab3-control-plane" "lab3-worker"]
+Deleted in 3 s
+Node containers left: 0
+Kubeconfig context kind-lab3: removed
+exit code: 0
+docker ps -a | grep -c lab3: 0
+
+Timings (lab measurements): up run 1 = 318 s (incl. first node-image download; nodes themselves Ready ~27 s after start of node creation), up run 2 = 38 s (image cached), down = 3 s both times.

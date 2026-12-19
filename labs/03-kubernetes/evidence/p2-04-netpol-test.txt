@@ -1,0 +1,81 @@
+Lab 3 Phase 2, part 2E: NetworkPolicy enforcement test (labs/03-kubernetes/tests/netpol-test.sh), decision C-1
+Date: 2026-12-19. Cluster from cluster/up.sh (kind v0.33.0, Kubernetes v1.36.4, default CNI kindnet). Test image: NETPOL_TEST_IMAGE in cluster/versions.env (agnhost 2.61, pinned by digest). Lab measurements.
+
+== cluster/up.sh (summary lines) ==
+Cluster 'lab3' ready in 38 s; node image digest check 3/3 OK (sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed)
+
+== tests/netpol-test.sh ==
+== Setup ==
+server in np-server; clients in np-client and np-other: Ready
+== Step 1: no policy ==
+PASS  np-client -> server: connected (1 s)
+PASS  np-other  -> server: connected (1 s)
+== Step 2: default-deny ingress in np-server ==
+PASS  np-client -> server: blocked, 3 attempts in a row (TIMEOUT)
+PASS  np-other  -> server: blocked, 3 attempts in a row (TIMEOUT)
+== Step 3: allow ingress from np-client only ==
+PASS  np-client -> server: connected (1 s)
+PASS  np-other  -> server: blocked, 3 attempts in a row (TIMEOUT)
+== Result ==
+NetworkPolicy ENFORCED: 6 of 6 checks passed
+exit code: 0 (test took 95 s)
+
+== Namespaces after the test (its own namespaces removed) ==
+default kube-node-lease kube-public kube-system local-path-storage 
+
+== cluster/down.sh ==
+Deleting cluster "lab3" ...
+Deleted nodes: ["lab3-control-plane" "lab3-worker" "lab3-worker2"]
+Deleted in 1 s
+Node containers left: 0
+Kubeconfig context kind-lab3: removed
+exit code: 0
+
+Conclusion: kindnet ENFORCES NetworkPolicy (default-deny dropped traffic: TIMEOUT; allow rule selective by namespace). Calico fallback not needed (C-1 closed).
+
+== Rerun after the shellcheck fixes (part 2F: grep no longer in a pipe; source hints), 2026-12-19 ==
+Memory before (MiB):
+               total        used        free      shared  buff/cache   available
+Mem:           15866        1412       12926          49        1802       14453
+Creating cluster "lab3" ...
+Set kubectl context to "kind-lab3"
+node/lab3-control-plane condition met
+node/lab3-worker condition met
+node/lab3-worker2 condition met
+Cluster 'lab3' ready in 40 s
+NAME                 STATUS   ROLES           AGE   VERSION   INTERNAL-IP   EXTERNAL-IP   OS-IMAGE                       KERNEL-VERSION                             CONTAINER-RUNTIME
+lab3-control-plane   Ready    control-plane   25s   v1.36.4   172.19.0.4    <none>        Debian GNU/Linux 13 (trixie)   6.6.87.2-microsoft-standard-WSL2 (amd64)   containerd://2.3.4
+lab3-worker          Ready    <none>          12s   v1.36.4   172.19.0.2    <none>        Debian GNU/Linux 13 (trixie)   6.6.87.2-microsoft-standard-WSL2 (amd64)   containerd://2.3.4
+lab3-worker2         Ready    <none>          12s   v1.36.4   172.19.0.3    <none>        Debian GNU/Linux 13 (trixie)   6.6.87.2-microsoft-standard-WSL2 (amd64)   containerd://2.3.4
+Node image digest (expected sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed):
+  lab3-worker2: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+  lab3-worker: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+  lab3-control-plane: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+Memory after (MiB):
+               total        used        free      shared  buff/cache   available
+Mem:           15866        2209        9163          75        4814       13657
+Node containers:
+lab3-worker2  138.2MiB / 15.49GiB  6.58%
+lab3-worker  152.3MiB / 15.49GiB  2.56%
+lab3-control-plane  651.1MiB / 15.49GiB  17.81%
+up exit: 0
+== Setup ==
+server in np-server; clients in np-client and np-other: Ready
+== Step 1: no policy ==
+PASS  np-client -> server: connected (1 s)
+PASS  np-other  -> server: connected (1 s)
+== Step 2: default-deny ingress in np-server ==
+PASS  np-client -> server: blocked, 3 attempts in a row (TIMEOUT)
+PASS  np-other  -> server: blocked, 3 attempts in a row (TIMEOUT)
+== Step 3: allow ingress from np-client only ==
+PASS  np-client -> server: connected (2 s)
+PASS  np-other  -> server: blocked, 3 attempts in a row (TIMEOUT)
+== Result ==
+NetworkPolicy ENFORCED: 6 of 6 checks passed
+test exit: 0
+Deleting cluster "lab3" ...
+Deleted nodes: ["lab3-worker2" "lab3-worker" "lab3-control-plane"]
+Deleted in 2 s
+Node containers left: 0
+Kubeconfig context kind-lab3: removed
+down exit: 0

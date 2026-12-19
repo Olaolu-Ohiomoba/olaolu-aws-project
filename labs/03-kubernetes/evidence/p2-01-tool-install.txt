@@ -1,0 +1,33 @@
+Lab 3 Phase 2, part 2C: pinned tools installed with checksum and signature checks
+Date: 2026-12-19 (laptop, WSL 2 Ubuntu 24.04). Script: labs/03-kubernetes/cluster/install-tools.sh, pins: cluster/versions.env
+
+== Failure test 1: copy of the script with a wrong kind checksum (KIND_SHA256 starting 0000) ==
+ERROR: kind v0.33.0: checksum mismatch (expected 0000151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d, got aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d)
+exit code: 1
+(first run of this test was before the real install: kind, kubectl and helm were NOT present in ~/.local/bin afterwards; the output above is a repeat run for this file)
+
+== Failure test 2: copy of the script with a wrong Helm signing-key fingerprint (starting AAAA) ==
+(run before the real install; output from that run:)
+kind v0.33.0: SHA-256 OK (aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d)
+kubectl v1.36.8: SHA-256 OK (ce77dd448bc306a1dee7b5913fa805b2dd1d6039340b8032b17be1b1c0c79f4d)
+helm v4.3.3: SHA-256 OK (6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656)
+ERROR: helm v4.3.3: signed by BF888333D96A1C18E2682AAED79D67C9EC016739, expected AAAA8333D96A1C18E2682AAED79D67C9EC016739
+exit code: 1
+(kind, kubectl and helm were NOT present in ~/.local/bin afterwards: nothing installed)
+
+== Real run ==
+kind v0.33.0: SHA-256 OK (aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d)
+kubectl v1.36.8: SHA-256 OK (ce77dd448bc306a1dee7b5913fa805b2dd1d6039340b8032b17be1b1c0c79f4d)
+helm v4.3.3: SHA-256 OK (6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656)
+helm v4.3.3: signature OK (key BF888333D96A1C18E2682AAED79D67C9EC016739)
+Installed into /home/olaol/.local/bin:
+kind v0.33.0 go1.26.7 linux/amd64
+Client Version: v1.36.8
+Kustomize Version: v5.8.1
+v4.3.3+gcd79a89
+exit code: 0
+
+== Tools on PATH ==
+/home/olaol/.local/bin/kind
+/home/olaol/.local/bin/kubectl
+/home/olaol/.local/bin/helm

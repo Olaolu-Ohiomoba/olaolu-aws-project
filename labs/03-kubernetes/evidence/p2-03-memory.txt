@@ -1,0 +1,49 @@
+Lab 3 Phase 2, part 2D: memory of the empty 3-node kind cluster (nothing deployed). Lab measurements, 2026-12-19.
+WSL total 15,866 MiB; Docker sees 15.49 GiB.
+
+== Before run 1 / after run 1 (at Ready) ==
+Memory before (MiB):
+               total        used        free      shared  buff/cache   available
+Mem:           15866        1355       12976          49        1795       14510
+Memory after (MiB):
+               total        used        free      shared  buff/cache   available
+Mem:           15866        2180        8525          76        5478       13685
+Node containers:
+lab3-worker  129.2MiB / 15.49GiB  3.08%
+lab3-worker2  128.9MiB / 15.49GiB  2.35%
+lab3-control-plane  560.7MiB / 15.49GiB  26.32%
+
+== memory after ~2 min idle (cluster up, nothing deployed) ==
+2026-12-19T21:48:53Z
+               total        used        free      shared  buff/cache   available
+Mem:           15866        2186        8472          76        5525       13679
+lab3-control-plane  592.2MiB / 15.49GiB  20.75%
+lab3-worker  132.5MiB / 15.49GiB  2.53%
+lab3-worker2  130.6MiB / 15.49GiB  2.83%
+kube-system         coredns-589f44dc88-wvnh5                    Running
+kube-system         coredns-589f44dc88-zdx84                    Running
+kube-system         etcd-lab3-control-plane                     Running
+kube-system         kindnet-9ttch                               Running
+kube-system         kindnet-mqdcv                               Running
+kube-system         kindnet-q8f2p                               Running
+kube-system         kube-apiserver-lab3-control-plane           Running
+kube-system         kube-controller-manager-lab3-control-plane  Running
+kube-system         kube-proxy-4kw82                            Running
+kube-system         kube-proxy-62whz                            Running
+kube-system         kube-proxy-vjl5z                            Running
+kube-system         kube-scheduler-lab3-control-plane           Running
+local-path-storage  local-path-provisioner-56c4685b7c-28fnz     Running
+
+== Run 2, at Ready ==
+Memory before (MiB):
+               total        used        free      shared  buff/cache   available
+Mem:           15866        1434       11465          49        3257       14432
+Memory after (MiB):
+               total        used        free      shared  buff/cache   available
+Mem:           15866        2188        8344          76        5652       13677
+Node containers:
+lab3-worker2  126.6MiB / 15.49GiB  2.62%
+lab3-control-plane  553.2MiB / 15.49GiB  20.97%
+lab3-worker  126.8MiB / 15.49GiB  3.03%
+
+Summary: node containers ~810-855 MiB in total (control plane 553-592 MiB, each worker ~127-133 MiB); WSL 'used' +~750-830 MiB; ~13.7 GiB still available.
