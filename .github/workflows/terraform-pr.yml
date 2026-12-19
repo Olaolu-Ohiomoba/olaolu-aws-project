@@ -245,6 +245,8 @@ jobs:
           find . -name '*.sh' -print0 | sort -z | xargs -0 shellcheck -x
 
       - name: Tool and image pins (versions.env)
+        # Runs even if shellcheck failed, so one problem cannot hide another (job still fails).
+        if: always()
         run: labs/03-kubernetes/tests/check-pins.sh
 
   plan:

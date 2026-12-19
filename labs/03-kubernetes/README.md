@@ -135,7 +135,7 @@ flowchart TB
 | 2-D | [`cluster/kind-config.yaml`](cluster/kind-config.yaml) (cluster `lab3`: 1 control plane, 2 workers), [`cluster/up.sh`](cluster/up.sh) (pre-flight checks, create, wait for Ready, check each node's image digest, time, memory) and [`cluster/down.sh`](cluster/down.sh) (delete, check nothing is left) | Ready in 318 s the first time (node image download), **38–40 s** after that; 3 nodes v1.36.4; digest check 3 of 3; **about 855 MiB** for the idle cluster; `down` in 1–3 s with 0 containers left ([p2-02](evidence/p2-02-cluster-up.txt), [p2-03](evidence/p2-03-memory.txt), [p2-05](evidence/p2-05-cluster-down.txt)) |
 | 2-E | [`tests/netpol-test.sh`](tests/netpol-test.sh): a server and two clients in three namespaces (pods meet Pod Security `restricted` and have limits); no policy, then default-deny, then an allow rule for one namespace | **6 of 6 checks passed**: both clients connect with no policy; both are blocked (TIMEOUT) by default-deny; only the allowed namespace connects again. kindnet enforces NetworkPolicy; Calico not needed (C-1 closed) ([p2-04](evidence/p2-04-netpol-test.txt)) |
 | 2-F | New CI job `lab3-checks` in `.github/workflows/terraform-pr.yml`: shellcheck v0.12.0 (pinned, SHA-256 checked) on every Lab 3 script, and [`tests/check-pins.sh`](tests/check-pins.sh) (every tool has a SHA-256, every image a digest, the kind config sets no image of its own) | shellcheck found 4 real bugs (below), fixed; pin check: 6 of 6 OK on the real file, 3 of 3 planted problems reported in a failure test; local run of every job step OK; Checkov on the workflow: 0 failed. Scripts re-run after the fixes: same results |
-| 2-G | Phase 2 write-up, evidence, knowledge check, pull request with a failure test | *in progress* |
+| 2-G | Phase 2 write-up, evidence, knowledge check; PR #39 with a failure test | 10 of 10 checks green, including the new `lab3-checks`. Failure test: a commit putting back the SC2337 pipe race in `down.sh` turned `lab3-checks` red at the shellcheck step while the other 9 stayed green ([p2-06](evidence/p2-06-lab3-checks-red.png); taken while the other checks were still running, their final results read through the GitHub API); reverted. Finding: the pin check was skipped after shellcheck failed, so it now runs with `if: always()` (the job still fails if either step fails) |
 
 **Measurements (lab measurements, 2026-12-19):**
 
@@ -167,7 +167,7 @@ flowchart TB
 | Cluster from code: 3 nodes Ready, pinned image digest on every node | 2 | Passed (4 runs) | [p2-02](evidence/p2-02-cluster-up.txt) |
 | NetworkPolicy enforced (no policy / default-deny / selective allow) | 2 | Passed (6 of 6, twice) | [p2-04](evidence/p2-04-netpol-test.txt) |
 | `down.sh` leaves no containers or context | 2 | Passed | [p2-05](evidence/p2-05-cluster-down.txt) |
-| shellcheck and pin check (`lab3-checks`); pin check reports planted problems | 2 | Passed locally; on the pull request: *pending* | — |
+| shellcheck and pin check (`lab3-checks`); pin check reports planted problems | 2 | Passed locally and on PR #39; failure test (SC2337 put back) turned the check red | [p2-06](evidence/p2-06-lab3-checks-red.png) |
 
 *Planned:* app unit tests (including Lab 2's); image scan; Helm lint and manifest validation; Kyverno policy tests with good and bad manifests (100% of bad ones rejected); an RBAC `kubectl auth can-i` matrix; a k6 load test (2 pods to the autoscaler maximum and back); a full rebuild of the cluster from Git, timed.
 
