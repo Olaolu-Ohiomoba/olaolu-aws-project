@@ -1,0 +1,83 @@
+name: Lab 3 image publish
+
+# Publishes the Lab 3 app and leaker images to GitHub Container Registry (GHCR).
+# Runs ONLY after a merge to main that changes the image inputs (P3-6). Pull requests
+# never push: they run the same build + checks in the lab3-image job (terraform-pr.yml).
+# The images are rebuilt here from main and checked again before the push, because
+# nothing built from a pull request is trusted for publishing.
+#   tag    = full commit SHA (never "latest"); deploys use the digest (ADR-005)
+#   digest = written to the job summary
+# Visibility: GHCR makes a new package private. Making it public is a manual step,
+# with Olu's yes, in the package settings (one-way).
+on:
+  push:
+    branches: [main]
+    paths:
+      - labs/02-web-tier/ansible/roles/webapp/files/app.py
+      - labs/03-kubernetes/image/**
+      - labs/03-kubernetes/cluster/versions.env
+      - .github/workflows/lab3-image-publish.yml
+
+# Nothing by default; the one job gets only what it needs.
+permissions: {}
+
+# Never two publishes at once; a newer merge waits instead of cancelling a push mid-way.
+concurrency:
+  group: lab3-image-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read     # check out the code
+      packages: write    # push to ghcr.io/<owner>/lab3-*; GITHUB_TOKEN, no stored secret
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cosign + Trivy (pinned in versions.env; Trivy signature verified with cosign)
+        run: |
+          INSTALL_DIR="$RUNNER_TEMP/bin" labs/03-kubernetes/cluster/install-tools.sh cosign trivy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Image names (registry paths must be lower case)
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          owner="${OWNER,,}"
+          echo "APP_REF=ghcr.io/${owner}/lab3-app:${GITHUB_SHA}" >> "$GITHUB_ENV"
+          echo "LEAKER_REF=ghcr.io/${owner}/lab3-leaker:${GITHUB_SHA}" >> "$GITHUB_ENV"
+
+      - name: Build, smoke test and Trivy gate (same script as the PR job)
+        run: labs/03-kubernetes/image/build-and-check.sh "$APP_REF" "$LEAKER_REF" "$GITHUB_SHA"
+
+      - name: Log in to GHCR (GITHUB_TOKEN, password on stdin)
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Push and record digests
+        run: |
+          {
+            echo "## Lab 3 images published"
+            echo
+            echo "Commit: \`${GITHUB_SHA}\`"
+            echo
+            echo "| Image | Pull by digest |"
+            echo "|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for ref in "$APP_REF" "$LEAKER_REF"; do
+            out=$(docker push "$ref")
+            echo "$out"
+            digest=$(grep -oE 'digest: sha256:[0-9a-f]{64}' <<<"$out" | head -1 | cut -d' ' -f2)
+            [[ -n "$digest" ]] || { echo "no digest in push output for $ref"; exit 1; }
+            echo "| \`${ref%:*}\` | \`${ref%:*}@${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io

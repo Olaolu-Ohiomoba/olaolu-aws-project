@@ -1,0 +1,3 @@
+# Build context for leaker.Dockerfile (context = repository root): only the leaker.
+*
+!labs/03-kubernetes/image/leaker/leaker.py

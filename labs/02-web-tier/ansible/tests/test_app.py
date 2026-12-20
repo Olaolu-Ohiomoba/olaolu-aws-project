@@ -153,6 +153,21 @@ class TestApp(unittest.TestCase):
         finally:
             app.stop()
 
+    def test_server_name_skips_imds(self):
+        # Lab 3: the pod name is shown and the metadata service is never asked,
+        # even when one answers (fake IMDS running and reachable).
+        imds = FakeImds()
+        app = AppProcess(APP_IMDS_URL=imds.url, APP_SERVER_NAME="web-7d9f<b>x")
+        try:
+            status, _, body = app.get("/")
+            self.assertEqual(status, 200)
+            self.assertIn("Served by <b>web-7d9f&lt;b&gt;x</b>", body, "name shown, HTML-escaped")
+            self.assertNotIn("i-0fake1234abcd", body)
+            self.assertEqual(imds.requests, [], "no metadata request at all")
+        finally:
+            app.stop()
+            imds.close()
+
     def test_unknown_path_404(self):
         app = AppProcess()
         try:

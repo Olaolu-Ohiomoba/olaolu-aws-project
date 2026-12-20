@@ -12,6 +12,10 @@ name: Terraform PR
 #                    the Lambda runtime, no AWS credentials (Lab 6 Phase 5)
 #   lab3-checks   -> Lab 3 shell scripts (shellcheck) and tool/image pins (every tool has a
 #                    SHA-256, every image a digest), no credentials (Lab 3 Phase 2)
+#   lab3-image    -> Lab 3 app + leaker images: build, smoke test (non-root, read-only,
+#                    /health, OOM kill) and Trivy gate (fixable HIGH/CRITICAL fail);
+#                    pushes nothing, no credentials (Lab 3 Phase 3). Publishing is a
+#                    separate workflow on main only (lab3-image-publish.yml).
 #   cost-estimate -> Infracost cost comment for the roots in infracost.yml; comment only,
 #                    NOT a required check (a vendor outage must not block merges); no AWS
 #                    credentials (Lab 6 Phase 3)
@@ -248,6 +252,26 @@ jobs:
         # Runs even if shellcheck failed, so one problem cannot hide another (job still fails).
         if: always()
         run: labs/03-kubernetes/tests/check-pins.sh
+
+  lab3-image:
+    name: lab3-image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cosign + Trivy (pinned in versions.env; Trivy signature verified with cosign)
+        # Same script as the laptop. Not trivy-action (CVE-2026-33634).
+        run: |
+          INSTALL_DIR="$RUNNER_TEMP/bin" labs/03-kubernetes/cluster/install-tools.sh cosign trivy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Build, smoke test and Trivy gate (no push)
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: labs/03-kubernetes/image/build-and-check.sh "lab3-app:pr-${HEAD_SHA}" "lab3-leaker:pr-${HEAD_SHA}" "${HEAD_SHA}"
 
   plan:
     name: plan (${{ matrix.env }})
