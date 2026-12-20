@@ -1,0 +1,42 @@
+Lab 3 Phase 3, part 3F: CI for images, simulated locally before the PR (2026-12-20, laptop; lab measurement)
+
+== install-tools.sh, CI form (INSTALL_DIR + 'cosign trivy')
+cosign v3.1.7: SHA-256 OK (51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe)
+trivy v0.77.0: SHA-256 OK (c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6)
+trivy v0.77.0: signature OK (https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v0.77.0)
+Installed into <temp folder>:
+GitVersion:    v3.1.7
+Version: 0.77.0
+unknown tool 'trivvy' -> ERROR, exit 1
+
+== build-and-check.sh (lab3-image job step)
+== Build (context = repository root; each Dockerfile has its own .dockerignore)
+ok    built lab3-app:local and lab3-leaker:local
+== Smoke test: app
+ok    /health 200
+ok    page shows APP_SERVER_NAME
+ok    process uid/gid 65534 65534
+ok    /app not writable
+ok    SIGTERM -> exit 0
+== Smoke test: leaker
+ok    LEAK_MAX_MB=15 -> exit 0
+ok    64 MiB limit -> killed, exit 137
+== Trivy gate (HIGH,CRITICAL, fixable only)
+ok    trivy: no fixable HIGH/CRITICAL in lab3-app:local
+ok    trivy: no fixable HIGH/CRITICAL in lab3-leaker:local
+RESULT: all checks passed
+
+== Failure proof: app.Dockerfile ARG BASE temporarily = python:3.15-slim digest
+FAIL  trivy: fixable HIGH/CRITICAL (or scan error) in lab3-app:mutant  (CVE-2025-47273 setuptools 70.3.0 -> 78.1.1)
+RESULT: FAILED, exit 1; Dockerfile restored (distroless)
+
+== Checkov 3.4.14
+github_actions (.github/workflows): Passed 356, Failed 0
+dockerfile (labs/03-kubernetes): Passed 32, Failed 0, Skipped 4 (CKV_DOCKER_7 x2: FROM ${BASE} not resolvable, default pinned by digest; CKV_DOCKER_2 x2: Kubernetes ignores HEALTHCHECK, probes in pod spec)
+Note: CI checkov job runs frameworks terraform + github_actions only (Dockerfile checks not in CI).
+
+== Publish step simulated against a throwaway local registry (registry:2 on 127.0.0.1:5555; nothing sent to GitHub)
+| `localhost:5555/lab3-app` | `localhost:5555/lab3-app@sha256:2ce9db0a94d96bf29732c4e7072d285ef3c512dc1433b2d8af47499c2b30e5b2` |
+| `localhost:5555/lab3-leaker` | `localhost:5555/lab3-leaker@sha256:621730fbbe80604b8723efa85b815b86744159026493942ae171e40c887850ba` |
+both pulled back by digest: OK
+Bug found + fixed: ${ref%%:*} cut at the first colon (registry with a port broke the summary) -> ${ref%:*}
