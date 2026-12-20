@@ -8,7 +8,7 @@
 # the size. No shell or package manager: debug with kubectl debug. Python 3.13 (Debian's).
 # It stays a build argument so a future candidate can be measured the same way; CI
 # uses the default.
-ARG BASE=python:3.15-slim@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f
+ARG BASE=gcr.io/distroless/python3-debian13@sha256:d8a7b1a5a8bacc87574b8e37fafaa834f87acfca20ee2cbeddda6f4c8fa4764d
 # checkov:skip=CKV_DOCKER_7: FROM uses ${BASE}; Checkov cannot resolve the ARG, whose default is pinned by digest (stronger than a tag)
 # checkov:skip=CKV_DOCKER_2: Kubernetes ignores Docker HEALTHCHECK; liveness/readiness probes on /health are in the pod spec, and build-and-check.sh tests /health
 FROM ${BASE}
