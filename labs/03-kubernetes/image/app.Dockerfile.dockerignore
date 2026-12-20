@@ -1,0 +1,4 @@
+# Build context for app.Dockerfile (context = repository root): only the app file.
+# Keeps state files, evidence and anything secret out of the image and the build.
+*
+!labs/02-web-tier/ansible/roles/webapp/files/app.py

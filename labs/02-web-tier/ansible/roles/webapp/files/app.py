@@ -9,6 +9,9 @@ Configuration (environment variables, set by systemd from /etc/webapp/webapp.env
   APP_PORT          port to listen on (default 8080)
   APP_VERSION       version label shown on the page (default "dev")
   APP_HEALTH_FAULT  "1" makes /health return 500 (Phase 5 rollback drill)
+  APP_SERVER_NAME   optional (Lab 3): name shown as "Served by" instead of the EC2
+                    instance ID; Kubernetes sets it to the pod name. When set, the
+                    app never calls the metadata service. Unset = Lab 2 behaviour.
 """
 import html
 import json
@@ -26,6 +29,9 @@ HEALTH_FAULT = os.environ.get("APP_HEALTH_FAULT", "0") == "1"
 # Metadata service address. Only tests change it (CI runners can themselves be EC2
 # instances, found in Lab 6); on servers the default is always used.
 IMDS = os.environ.get("APP_IMDS_URL", "http://169.254.169.254/latest")
+# Lab 3: a pod has no business asking the node's metadata service (on a cloud node it
+# would describe the node, not the pod), so a set name skips the lookup entirely.
+SERVER_NAME = os.environ.get("APP_SERVER_NAME", "")
 
 _metadata = None
 _metadata_lock = threading.Lock()
@@ -82,12 +88,16 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(200, "ok\n", "text/plain; charset=utf-8")
         elif self.path == "/":
-            md = metadata()
+            if SERVER_NAME:
+                served_by = f"<p>Served by <b>{html.escape(SERVER_NAME)}</b>.</p>"
+            else:
+                md = metadata()
+                served_by = (f"<p>Served by instance <b>{html.escape(md['instance_id'])}</b> "
+                             f"in <b>{html.escape(md['availability_zone'])}</b>.</p>")
             page = (
                 "<!DOCTYPE html><html><head><meta charset='utf-8'><title>olaolu-aws-project Lab 2</title></head><body>"
                 "<h1>Lab 2 web tier</h1>"
-                f"<p>Served by instance <b>{html.escape(md['instance_id'])}</b> "
-                f"in <b>{html.escape(md['availability_zone'])}</b>.</p>"
+                f"{served_by}"
                 f"<p>App version {html.escape(VERSION)}.</p>"
                 "</body></html>\n")
             self._send(200, page, "text/html; charset=utf-8")
@@ -111,7 +121,7 @@ def main():
     # systemd stops the service with SIGTERM: finish cleanly instead of dying mid-request.
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
     print(json.dumps({"event": "start", "port": PORT, "version": VERSION,
-                      "health_fault": HEALTH_FAULT}), flush=True)
+                      "health_fault": HEALTH_FAULT, "server_name": SERVER_NAME}), flush=True)
     try:
         server.serve_forever()
     finally:

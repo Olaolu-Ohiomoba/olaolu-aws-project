@@ -1,0 +1,141 @@
+Lab 3 Phase 3, part 3E: app + leaker images in a Pod Security 'restricted' namespace on kind (2026-12-20, laptop; lab measurement)
+Images: local builds loaded with kind load (pull policy Never). Part 3G repeats this with the GHCR images by digest.
+
+########## First run (includes failure test with a USER 0 image)
+== up.sh
+Memory before (MiB):
+               total        used        free      shared  buff/cache   available
+Mem:           15866        1466       10396          49        4296       14399
+Creating cluster "lab3" ...
+Set kubectl context to "kind-lab3"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-lab3
+
+Not sure what to do next? 😅  Check out https://kind.sigs.k8s.io/docs/user/quick-start/
+node/lab3-control-plane condition met
+node/lab3-worker condition met
+node/lab3-worker2 condition met
+Cluster 'lab3' ready in 43 s
+NAME                 STATUS   ROLES           AGE   VERSION   INTERNAL-IP   EXTERNAL-IP   OS-IMAGE                       KERNEL-VERSION                             CONTAINER-RUNTIME
+lab3-control-plane   Ready    control-plane   28s   v1.36.4   172.19.0.4    <none>        Debian GNU/Linux 13 (trixie)   6.6.87.2-microsoft-standard-WSL2 (amd64)   containerd://2.3.4
+lab3-worker          Ready    <none>          13s   v1.36.4   172.19.0.2    <none>        Debian GNU/Linux 13 (trixie)   6.6.87.2-microsoft-standard-WSL2 (amd64)   containerd://2.3.4
+lab3-worker2         Ready    <none>          13s   v1.36.4   172.19.0.3    <none>        Debian GNU/Linux 13 (trixie)   6.6.87.2-microsoft-standard-WSL2 (amd64)   containerd://2.3.4
+Node image digest (expected sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed):
+  lab3-control-plane: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+  lab3-worker: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+  lab3-worker2: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+Memory after (MiB):
+               total        used        free      shared  buff/cache   available
+Mem:           15866        2221        6323          76        7639       13644
+Node containers:
+lab3-control-plane  646.1MiB / 15.49GiB  21.01%
+lab3-worker  150.8MiB / 15.49GiB  3.14%
+lab3-worker2  136.2MiB / 15.49GiB  2.53%
+
+== kind load
+Image: "lab3-app:local" with ID "sha256:cb12fd66cc1123542904362e847289468864cd1aec2a5afe254b779b95e11378" not yet present on node "lab3-control-plane", loading...
+Image: "lab3-app:local" with ID "sha256:cb12fd66cc1123542904362e847289468864cd1aec2a5afe254b779b95e11378" not yet present on node "lab3-worker", loading...
+Image: "lab3-app:local" with ID "sha256:cb12fd66cc1123542904362e847289468864cd1aec2a5afe254b779b95e11378" not yet present on node "lab3-worker2", loading...
+Image: "lab3-leaker:local" with ID "sha256:7d0bb42e938c2e0136fa10f7071734078720199008c7c6607e2de43dfb558df3" not yet present on node "lab3-control-plane", loading...
+Image: "lab3-leaker:local" with ID "sha256:7d0bb42e938c2e0136fa10f7071734078720199008c7c6607e2de43dfb558df3" not yet present on node "lab3-worker", loading...
+Image: "lab3-leaker:local" with ID "sha256:7d0bb42e938c2e0136fa10f7071734078720199008c7c6607e2de43dfb558df3" not yet present on node "lab3-worker2", loading...
+
+real	0m8.814s
+user	0m0.720s
+sys	0m0.804s
+
+== restricted-run.sh lab3-app:local lab3-leaker:local Never
+== Namespace lab3-restricted: enforce + warn + audit = restricted (pinned to v1.36)
+== 1. Root pod must be rejected
+ok    root pod rejected: runAsUser=0 (pod must not set runAsUser=0
+== 2. App pod
+ok    app pod admitted without warnings and Ready
+ok    /health 200
+ok    page shows 'Served by web' (pod name via downward API)
+ok    process uid/gid 65534 65534
+ok    write to /app refused (read-only root file system)
+== 3. Leaker job, memory limit 64Mi
+ok    leaker OOMKilled, exit 137 (last log: {"event": "leak", "held_mb": 50})
+== 4. Admitted pods
+POD            STATUS    IMAGE
+leaker-zmsvx   Failed    lab3-leaker:local
+web            Running   lab3-app:local
+All checks passed
+
+real	0m13.924s
+user	0m1.248s
+sys	0m0.822s
+test exit: 0
+== failure test: image with USER 0 (lab3-app:root-test)
+== Namespace lab3-restricted: enforce + warn + audit = restricted (pinned to v1.36)
+== 1. Root pod must be rejected
+ok    root pod rejected: runAsUser=0 (pod must not set runAsUser=0
+== 2. App pod
+pod web waiting reason: CreateContainerConfigError: container has runAsNonRoot and image will run as root (pod: "web_lab3-restricted(bd75af8c-edb7-4230-9288-548ea4519f0f)", container: app)
+error: timed out waiting for the condition on pods/web
+FAIL: app pod not Ready
+test exit: 1
+== down.sh
+Deleting cluster "lab3" ...
+Deleted nodes: ["lab3-control-plane" "lab3-worker" "lab3-worker2"]
+Deleted in 1 s
+Node containers left: 0
+Kubeconfig context kind-lab3: removed
+
+Note: the root-image pod was ADMITTED (Pod Security checks the pod spec, not the image) and then stopped by the kubelet at container start (runAsNonRoot): CreateContainerConfigError.
+
+Problem found: immediate rerun failed: namespace 'being terminated' (cleanup deletes without waiting). Fix: wait for the old namespace to be gone at start. Rejection message grep tidied.
+
+########## Rerun after script fixes (fresh cluster, two runs back to back)
+== RERUN after script fixes: up.sh
+Cluster 'lab3' ready in 39 s
+  lab3-worker: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+  lab3-control-plane: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+  lab3-worker2: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+kind load: both images loaded
+
+== run 1 (back to back)
+== Namespace lab3-restricted: enforce + warn + audit = restricted (pinned to v1.36)
+== 1. Root pod must be rejected
+ok    root pod rejected at admission: pod must not set runAsUser=0
+== 2. App pod
+ok    app pod admitted without warnings and Ready
+ok    /health 200
+ok    page shows 'Served by web' (pod name via downward API)
+ok    process uid/gid 65534 65534
+ok    write to /app refused (read-only root file system)
+== 3. Leaker job, memory limit 64Mi
+ok    leaker OOMKilled, exit 137 (last log: {"event": "leak", "held_mb": 50})
+== 4. Admitted pods
+POD            STATUS    IMAGE
+leaker-xvglw   Failed    lab3-leaker:local
+web            Running   lab3-app:local
+All checks passed
+test exit: 0
+
+== run 2 (back to back)
+== Namespace lab3-restricted: enforce + warn + audit = restricted (pinned to v1.36)
+== 1. Root pod must be rejected
+ok    root pod rejected at admission: pod must not set runAsUser=0
+== 2. App pod
+ok    app pod admitted without warnings and Ready
+ok    /health 200
+ok    page shows 'Served by web' (pod name via downward API)
+ok    process uid/gid 65534 65534
+ok    write to /app refused (read-only root file system)
+== 3. Leaker job, memory limit 64Mi
+ok    leaker OOMKilled, exit 137 (last log: {"event": "leak", "held_mb": 50})
+== 4. Admitted pods
+POD            STATUS    IMAGE
+leaker-g5ftl   Failed    lab3-leaker:local
+web            Running   lab3-app:local
+All checks passed
+test exit: 0
+
+== down.sh
+Deleting cluster "lab3" ...
+Deleted nodes: ["lab3-worker" "lab3-control-plane" "lab3-worker2"]
+Deleted in 2 s
+Node containers left: 0
+Kubeconfig context kind-lab3: removed

@@ -1,0 +1,54 @@
+Lab 3 Phase 3, part 3D-2: base image measured, python:3.15-slim vs distroless (2026-12-20, laptop; lab measurement)
+Trivy 0.77.0, DB updated 2026-12-20 07:12 UTC. Gate = --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+
+Candidate A: python:3.15-slim@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f (Debian 13.8, Python 3.15.3)
+Candidate B: gcr.io/distroless/python3-debian13@sha256:d8a7b1a5a8bacc87574b8e37fafaa834f87acfca20ee2cbeddda6f4c8fa4764d (Debian 13.8, Python 3.13.5, no shell, no package manager)
+
+                                   A slim                 B distroless          
+image size (docker images)         183MB                  90.6MB                
+all findings                       205 (52 HIGH)          261 (41 HIGH)         
+fixable findings                   3                      0                     
+fixable HIGH/CRITICAL              1                      0                     
+gate exit code                     1 (FAIL)               0 (PASS)              
+
+A's fixable HIGH: CVE-2025-47273 setuptools 70.3.0 -> 78.1.1 (Python package shipped in the base; the app does not use it)
+Leaker on B: gate exit 0.
+
+== Smoke tests, both images (docker run --read-only --cap-drop ALL --security-opt no-new-privileges)
+A and B: /health 200; page 'Served by <b>local-...</b>' (APP_SERVER_NAME); process uid 65534 gid 65534 (PID 1);
+         write to /app -> Read-only file system; SIGTERM -> exit 0, log {"event": "stop"}
+Leaker A and B: LEAK_MAX_MB=15 -> 3 steps + stop, exit 0; --memory 64m -> killed at held_mb 50, exit 137 (OOM)
+App unit tests under B's Python 3.13.5 (read-only, uid 65534): Ran 7 tests, OK
+
+== Problem found and fixed: COPY --chmod=0444 also set /app (the folder COPY creates) to 0444 -> no x bit -> uid 65534
+   'can't open file /app/app.py: Permission denied', exit 2 (both images). Fix: --chmod=0555 (root-owned, read + enter, still not writable).
+
+== Gate output, candidate A (fails)
+
+Report Summary
+
+┌────────────────────────────────────────────────────────────────────┬────────────┬─────────────────┐
+│                               Target                               │    Type    │ Vulnerabilities │
+├────────────────────────────────────────────────────────────────────┼────────────┼─────────────────┤
+│ lab3-app:slim (debian 13.8)                                        │   debian   │        0        │
+├────────────────────────────────────────────────────────────────────┼────────────┼─────────────────┤
+│ Python                                                             │ python-pkg │        1        │
+├────────────────────────────────────────────────────────────────────┼────────────┼─────────────────┤
+│ usr/local/lib/python3.15/site-packages/pip-26.3.dist-info/METADATA │ python-pkg │        0        │
+└────────────────────────────────────────────────────────────────────┴────────────┴─────────────────┘
+Legend:
+- '-': Not scanned
+- '0': Clean (no security findings detected)
+
+
+Python (python-pkg)
+===================
+Total: 1 (HIGH: 1, CRITICAL: 0)
+
+┌────────────┬────────────────┬──────────┬────────┬───────────────────┬───────────────┬────────────────────────────────────────────────────────┐
+│  Library   │ Vulnerability  │ Severity │ Status │ Installed Version │ Fixed Version │                         Title                          │
+├────────────┼────────────────┼──────────┼────────┼───────────────────┼───────────────┼────────────────────────────────────────────────────────┤
+│ setuptools │ CVE-2025-47273 │ HIGH     │ fixed  │ 70.3.0            │ 78.1.1        │ setuptools: Path Traversal Vulnerability in setuptools │
+│            │                │          │        │                   │               │ PackageIndex                                           │
+│            │                │          │        │                   │               │ https://avd.aquasec.com/nvd/cve-2025-47273             │
+└────────────┴────────────────┴──────────┴────────┴───────────────────┴───────────────┴────────────────────────────────────────────────────────┘

@@ -1,6 +1,6 @@
 # Lab 3: Kubernetes Platform: Resource Limits, Autoscaling and GitOps
 
-> **Status: Phase 2 (tools and cluster as code) complete (2026-12-19); Phase 3 (container and image CI) next.** The cluster is built from code each session; no workloads yet; sections below marked *planned* describe the agreed design and are rewritten as each phase is built and tested.
+> **Status: Phase 3 (container and image CI) in progress (2026-12-20): images built, scanned and tested on every pull request; publishing to GitHub Container Registry after the merge still to be proven.** The cluster is built from code each session; sections below marked *planned* describe the agreed design and are rewritten as each phase is built and tested.
 > Local lab cluster (kind) on a laptop; lab measurements only; not a production system.
 
 ## 1. Summary
@@ -80,7 +80,7 @@ flowchart TB
 
 - Lab 1 complete (repository, branch protection, required checks); Lab 2's app (`labs/02-web-tier/ansible/roles/webapp/files/app.py`).
 - Workstation: WSL 2 (Ubuntu 24.04) and Docker Desktop with WSL integration (engine 29.10.1), running.
-- Tools, installed by [`cluster/install-tools.sh`](cluster/install-tools.sh) from the pins in [`cluster/versions.env`](cluster/versions.env) (SHA-256 checked; Helm's signature checked): kind v0.33.0, kubectl v1.36.8, Helm v4.3.3. Node image Kubernetes v1.36.4, pinned by digest.
+- Tools, installed by [`cluster/install-tools.sh`](cluster/install-tools.sh) from the pins in [`cluster/versions.env`](cluster/versions.env) (SHA-256 checked; Helm's GPG signature and Trivy's Sigstore signature checked): kind v0.33.0, kubectl v1.36.8, Helm v4.3.3, cosign v3.1.7, Trivy v0.77.0. Node image Kubernetes v1.36.4, pinned by digest.
 - Laptop budget (measured in Phase 2): the empty 3-node cluster uses about 0.85 GiB of the 15.5 GiB Docker can use.
 - No AWS resources and no AWS credentials, except in the optional EKS phase.
 
@@ -90,7 +90,7 @@ flowchart TB
 | --- | --- | --- |
 | 1 | Design: scope, decisions, fact checks, README skeleton, ADRs | Complete (2026-12-18) |
 | 2 | Tools and cluster as code; memory measured; NetworkPolicy enforcement test | Complete (2026-12-19) |
-| 3 | Container and image CI: Dockerfile, leaking test job, Trivy, registry | Planned |
+| 3 | Container and image CI: Dockerfile, leaking test job, Trivy, registry | In progress: built and tested on pull requests; first publish after merge pending |
 | 4 | Helm chart and team guardrails (quotas, limits, network rules, Pod Security) | Planned |
 | 5 | GitOps with Argo CD and policy as code with Kyverno, tested in CI | Planned |
 | 6 | RBAC and the main drills (memory leak, `git revert` rollback, denied manual change, load test) | Planned |
@@ -159,6 +159,54 @@ flowchart TB
 
 **Not tested:** `up.sh` refusing a cluster that already exists, and the digest check failing on a wrong image (both simple comparisons).
 
+### Phase 3: container and image CI
+
+**Goal:** the Lab 2 app and the leaking test job run as small, non-root container images that CI builds, tests and scans on every pull request; only `main` publishes them, by digest.
+
+| Part | What was done | Result |
+| --- | --- | --- |
+| 3-A | Design P3-1 to P3-8: optional `APP_SERVER_NAME` in the one copy of `app.py`; base image chosen by measurement; a separate leaker image; Trivy as a pinned, verified binary; a new PR job; a publish workflow on `main` only; a run under Pod Security `restricted`; failure tests | Agreed; earlier decisions re-checked (ADR-005 holds; C-3 stands) |
+| 3-B | Facts checked (2026-12-20, release pages and GitHub docs) | Trivy v0.77.0 (2026-12-01): SHA-256 in the published checksum list equals GitHub's record of the file; each file has a Sigstore signature, so verifying it needs cosign (v3.1.7). CVE-2026-33634 hit Trivy 0.69.4 and the Docker Hub images 0.69.5/0.69.6: use the release file, not the Docker Hub image. GHCR: a new package is private; `contents: read` + `packages: write` are enough; a workflow push links the package to the repository |
+| 3-C | `APP_SERVER_NAME` in [`app.py`](../02-web-tier/ansible/roles/webapp/files/app.py): when set (Kubernetes sets the pod name), the page shows it, HTML-escaped, and the app **never calls the metadata service**; unset, Lab 2 behaves as before. New test `test_server_name_skips_imds` | 7 of 7 app tests pass (the 6 old ones unchanged). A planted bug (metadata called anyway) made the new test fail; restored ([p3-01](evidence/p3-01-tools-cosign-trivy.txt)) |
+| 3-D | cosign and Trivy added to the pinned tools: cosign by SHA-256; Trivy by SHA-256 **and** `cosign verify-blob` against its exact signer, `…/reusable-release.yaml@refs/tags/v0.77.0` (read from the signature's certificate, no wildcard). [`image/app.Dockerfile`](image/app.Dockerfile) and [`image/leaker.Dockerfile`](image/leaker.Dockerfile) (base pinned by digest, `USER 65534:65534`, root-owned read-only files, one `.dockerignore` per Dockerfile that admits only its source file), [`image/leaker/leaker.py`](image/leaker/leaker.py). Base measured: `python:3.15-slim` vs distroless | Signature check proven able to fail: wrong signer tag and a 1-byte change each stopped it ([p3-01](evidence/p3-01-tools-cosign-trivy.txt)). **Distroless chosen**: 0 fixable HIGH/CRITICAL findings vs 1, half the size (table below) ([p3-02](evidence/p3-02-base-image-comparison.txt)) |
+| 3-E | [`tests/restricted-run.sh`](tests/restricted-run.sh): a namespace enforcing Pod Security `restricted`; a root pod must be rejected; the app pod must be admitted without warnings, be Ready, answer `/health`, show its pod name, run as uid 65534 and be unable to write its file system; the leaker job must be `OOMKilled` | All checks passed (twice in a row after a fix). Failure test: an image with `USER 0` was admitted (Pod Security reads the pod spec, not the image) and then stopped by the kubelet: `CreateContainerConfigError: container has runAsNonRoot and image will run as root` ([p3-03](evidence/p3-03-restricted-run.txt)) |
+| 3-F | [`image/build-and-check.sh`](image/build-and-check.sh): one script for laptop, PR and publish (build both images; 7 smoke tests; Trivy check on both; runs every check, fails at the end). New PR job `lab3-image` (no credentials, pushes nothing). New workflow [`lab3-image-publish.yml`](../../.github/workflows/lab3-image-publish.yml): push to `main` with image changes only; `permissions: {}` with `contents: read` + `packages: write` for the one job; rebuilds and re-checks, pushes tag = commit SHA, writes the digests to the job summary. `install-tools.sh` can install only named tools | Locally: 9 of 9 checks; app built on the slim base failed the Trivy check (exit 1); Checkov on the workflows 356 passed, 0 failed; push step simulated against a throwaway local registry, both images pulled back by digest ([p3-04](evidence/p3-04-ci-local-simulation.txt)) |
+| 3-G | PR #40 with a failure test | 11 of 11 checks green, including the new `lab3-image`. Failure test: a commit switching the app's base to the slim image turned `lab3-image` red at the Trivy check (`setuptools` CVE-2025-47273, HIGH, fixed in 78.1.1) while the other 10 stayed green ([p3-05](evidence/p3-05-lab3-image-red.png)); reverted, all green. `lab3-image` was not yet required, so merging stayed possible: added as a required check after the merge. *Pending: merge, first publish, package made public (owner's approval), pull by digest and the `restricted` run with the published images.* |
+
+**Measurements (lab measurements, 2026-12-20; Trivy 0.77.0, vulnerability database of 2026-12-20):**
+
+| Measurement | `python:3.15-slim` | distroless `python3-debian13` (chosen) |
+| --- | --- | --- |
+| Image size (`docker images`) | 183 MB | 90.6 MB |
+| Python | 3.15.3 | 3.13.5 (Debian's) |
+| All findings | 205 (52 HIGH) | 261 (41 HIGH) |
+| Findings with a fix available | 3 (1 HIGH: setuptools CVE-2025-47273) | 0 |
+| Trivy check (HIGH/CRITICAL, fixable) | Fails | Passes (leaker image too) |
+
+| Measurement | Result |
+| --- | --- |
+| Tool install (kind, kubectl, Helm, cosign, Trivy; all checks) | 38 s |
+| `build-and-check.sh` on the laptop (images cached) | 6.8 s; in CI the `lab3-image` job took 31 s |
+| `up.sh` / `kind load` (both images) / `restricted-run.sh` | 39–43 s / 8.8 s / 13.9 s |
+| Leaker under a 64 MiB limit | killed at 50 MB held, exit 137 (Docker and Kubernetes) |
+
+**Trade-offs of distroless, accepted:** no shell or package manager (debugging needs `kubectl debug` with a temporary debug container); Python is Debian's 3.13, not 3.15 (the app uses only the standard library; its tests pass on 3.13); it has **more** unfixed findings than slim (261 vs 205). The check deliberately ignores findings with no fix available, because nothing can be done about them yet; they are visible in every scan.
+
+**Problems found and fixed:**
+
+| Problem | Cause | Fix |
+| --- | --- | --- |
+| Both images failed to start: `can't open file '/app/app.py': Permission denied` | `COPY --chmod=0444` also sets that mode on the `/app` folder it creates; a folder without the execute bit cannot be entered | `--chmod=0555`: root-owned, readable and enterable, still not writable (checked: write refused) |
+| An immediate rerun of `restricted-run.sh` failed: namespace "is being terminated" | The clean-up deletes the namespace without waiting | The script waits until an old namespace is gone before starting; proven with two runs back to back |
+| The publish summary would print a broken image name for a registry with a port | `${ref%%:*}` cuts at the **first** colon (`localhost:5555/...`) | `${ref%:*}` (last colon). Found by simulating the push against a local registry; `ghcr.io` has no port, so it would have stayed hidden |
+| shellcheck SC2337 in the new script | Same pipe race as Phase 2 (`curl … \| grep -q`) | `grep -q … <<<"$(curl …)"` |
+| A local clean-up deleted the wrong image | Images were removed by image ID, which a pulled copy shared with `lab3-app:local` | Rebuilt; clean up by name only |
+
+**Known limits:**
+- The vulnerability database changes daily, so an image that passed may fail later with no code change. That is the intended behaviour: a new fixable CVE should block.
+- cosign itself is checked by SHA-256 only: nothing trusted is available yet to verify its signature.
+- The required `checkov` job scans Terraform and workflows only. The Dockerfiles pass Checkov's Dockerfile checks locally (32 passed, 4 skipped with reasons: `FROM ${BASE}` cannot be resolved, and Kubernetes ignores `HEALTHCHECK`), but CI does not run them.
+
 ## 7. Testing and validation
 
 | Test | Phase | Result | Evidence |
@@ -168,8 +216,13 @@ flowchart TB
 | NetworkPolicy enforced (no policy / default-deny / selective allow) | 2 | Passed (6 of 6, twice) | [p2-04](evidence/p2-04-netpol-test.txt) |
 | `down.sh` leaves no containers or context | 2 | Passed | [p2-05](evidence/p2-05-cluster-down.txt) |
 | shellcheck and pin check (`lab3-checks`); pin check reports planted problems | 2 | Passed locally and on PR #39; failure test (SC2337 put back) turned the check red | [p2-06](evidence/p2-06-lab3-checks-red.png) |
+| App unit tests, including `APP_SERVER_NAME` never calling the metadata service | 3 | 7 of 7; a planted bug caught | [p3-01](evidence/p3-01-tools-cosign-trivy.txt) |
+| Trivy signature check fails on a wrong signer and on a changed file | 3 | Passed (2 of 2 failure tests) | [p3-01](evidence/p3-01-tools-cosign-trivy.txt) |
+| Image smoke tests: `/health`, pod name, uid 65534, read-only, clean stop; leaker stops at its limit and is killed at 64 MiB | 3 | 9 of 9 checks (laptop and CI) | [p3-04](evidence/p3-04-ci-local-simulation.txt) |
+| Trivy check blocks fixable HIGH/CRITICAL findings | 3 | Slim base: red locally and on PR #40; distroless: green | [p3-02](evidence/p3-02-base-image-comparison.txt), [p3-05](evidence/p3-05-lab3-image-red.png) |
+| Pod Security `restricted`: root pod rejected, app admitted without warnings, leaker `OOMKilled`; root image stopped by the kubelet | 3 | Passed; failure test as expected | [p3-03](evidence/p3-03-restricted-run.txt) |
 
-*Planned:* app unit tests (including Lab 2's); image scan; Helm lint and manifest validation; Kyverno policy tests with good and bad manifests (100% of bad ones rejected); an RBAC `kubectl auth can-i` matrix; a k6 load test (2 pods to the autoscaler maximum and back); a full rebuild of the cluster from Git, timed.
+*Planned:* Helm lint and manifest validation; Kyverno policy tests with good and bad manifests (100% of bad ones rejected); an RBAC `kubectl auth can-i` matrix; a k6 load test (2 pods to the autoscaler maximum and back); a full rebuild of the cluster from Git, timed.
 
 ## 8. Failure and recovery
 
@@ -177,11 +230,22 @@ flowchart TB
 
 ## 9. Security considerations
 
-*Planned:* non-root containers with no privilege escalation, all Linux capabilities dropped and a seccomp profile; default-deny network traffic; scanned images from one registry only; tools and CI actions pinned and verified; no secrets in Git; Argo CD reached only by port-forward; no cluster credentials in GitHub (Argo CD pulls). Known lab-only exception: metrics-server runs with `--kubelet-insecure-tls` on kind.
+**Built in Phase 3:** images from a distroless base (no shell, no package manager), running as uid 65534 with root-owned, read-only files; pods with `runAsNonRoot`, no privilege escalation, all Linux capabilities dropped, the default seccomp profile and a read-only root file system; the app does not call the metadata service when it runs in a pod; images scanned on every pull request and again before publishing; publishing only from `main`, with the workflow's own short-lived token and only `packages: write`; scanner and its verifier pinned and signature-checked.
+
+*Planned:* default-deny network traffic; scanned images from one registry only; tools and CI actions pinned and verified; no secrets in Git; Argo CD reached only by port-forward; no cluster credentials in GitHub (Argo CD pulls). Known lab-only exception: metrics-server runs with `--kubelet-insecure-tls` on kind.
 
 ## 10. Controls and compliance
 
-*Planned mapping, IDs to be checked against the NIST SP 800-53 Rev. 5 OSCAL catalogue before rows are added:* CM-6, CM-7, AC-6, SC-7, RA-5, SA-11, SC-6, CP-10; CIS Kubernetes Benchmark (version pinned when used) and NIST SP 800-190 (Application Container Security Guide). Implements controls aligned to these frameworks; not a compliance claim.
+Rows in the portfolio [control matrix](../../docs/compliance/control-matrix.md#lab-3-kubernetes-platform-limits-autoscaling-gitops) (NIST IDs checked against the OSCAL catalogue, Rev. 5.2.0):
+
+| # | Control | NIST SP 800-53 Rev. 5 | Phase | Evidence |
+| --- | --- | --- | --- | --- |
+| 3.01 | Images are scanned before merge and before publishing; fixable HIGH/CRITICAL findings block | RA-5; RA-5(2) | 3 | [p3-02](evidence/p3-02-base-image-comparison.txt), [p3-05](evidence/p3-05-lab3-image-red.png) |
+| 3.02 | Tools are installed only after checksum and, where published, signature checks | SI-7(15); CM-14 | 2, 3 | [p2-01](evidence/p2-01-tool-install.txt), [p3-01](evidence/p3-01-tools-cosign-trivy.txt) |
+| 3.03 | Containers run with least functionality and least privilege | CM-7; AC-6 | 3 | [p3-02](evidence/p3-02-base-image-comparison.txt), [p3-03](evidence/p3-03-restricted-run.txt) |
+| 3.04 | Images are built and tested by CI on every pull request, and the test is shown to fail | SA-11 | 3 | [p3-04](evidence/p3-04-ci-local-simulation.txt), [p3-05](evidence/p3-05-lab3-image-red.png) |
+
+*Planned for later phases:* CM-6, SC-7, SC-6, CP-10; CIS Kubernetes Benchmark (version pinned when used) and NIST SP 800-190 (Application Container Security Guide). Implements controls aligned to these frameworks; not a compliance claim.
 
 ## 11. Cost by design
 
@@ -204,4 +268,4 @@ Every session ends with [`cluster/down.sh`](cluster/down.sh): it deletes the clu
 
 ## 15. Next
 
-Phase 3: the Lab 2 app as a container image (optional `APP_SERVER_NAME` setting, non-root Dockerfile), the leaking test job, Trivy installed as a verified binary, image build and scan on every pull request, push to GitHub Container Registry on merge, and a failure test with a known vulnerability.
+Phase 3, remaining: merge, first publish to GitHub Container Registry, package made public (owner's approval), pull by digest and the `restricted` run with the published images; `lab3-image` becomes a required check. Then Phase 4: Helm chart and team guardrails (quotas, limits, network rules, Pod Security).

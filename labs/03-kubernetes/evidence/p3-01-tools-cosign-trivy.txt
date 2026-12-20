@@ -1,0 +1,46 @@
+Lab 3 Phase 3, part 3D-1: cosign + Trivy pinned and verified (2026-12-20, laptop, WSL Ubuntu)
+
+== labs/03-kubernetes/cluster/install-tools.sh
+kind v0.33.0: SHA-256 OK (aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d)
+kubectl v1.36.8: SHA-256 OK (ce77dd448bc306a1dee7b5913fa805b2dd1d6039340b8032b17be1b1c0c79f4d)
+helm v4.3.3: SHA-256 OK (6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656)
+helm v4.3.3: signature OK (key BF888333D96A1C18E2682AAED79D67C9EC016739)
+cosign v3.1.7: SHA-256 OK (51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe)
+trivy v0.77.0: SHA-256 OK (c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6)
+trivy v0.77.0: signature OK (https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v0.77.0)
+Installed into /home/olaol/.local/bin:
+kind v0.33.0 go1.26.7 linux/amd64
+Client Version: v1.36.8
+Kustomize Version: v5.8.1
+v4.3.3+gcd79a89
+GitVersion:    v3.1.7
+Version: 0.77.0
+
+== tests/check-pins.sh
+ok    COSIGN v3.1.7 has a SHA-256
+ok    HELM v4.3.3 has a SHA-256
+ok    KIND_NODE_IMAGE pinned by digest
+ok    KIND v0.33.0 has a SHA-256
+ok    KUBECTL v1.36.8 has a SHA-256
+ok    NETPOL_TEST_IMAGE pinned by digest
+ok    TRIVY v0.77.0 has a SHA-256
+ok    kind-config.yaml sets no node image
+All pins OK
+
+== Signature check proven able to fail (cosign verify-blob, Trivy v0.77.0 tarball + its .sigstore.json)
+1 right identity (reusable-release.yaml@refs/tags/v0.77.0): Verified OK, exit 0
+2 wrong tag v0.76.2: failed to verify certificate identity: no matching CertificateIdentity found, exit 1
+3 tampered file (1 byte appended): invalid signature when validating ASN.1 encoded signature, exit 1
+Limit: cosign itself is checked by SHA-256 only (no trusted tool yet to verify its signature).
+
+== Part 3C app tests (APP_SERVER_NAME)
+test_clean_shutdown_on_sigterm (test_app.TestApp.test_clean_shutdown_on_sigterm) ... ok
+test_health_fault_switch (test_app.TestApp.test_health_fault_switch) ... ok
+test_health_ok (test_app.TestApp.test_health_ok) ... ok
+test_index_off_ec2 (test_app.TestApp.test_index_off_ec2) ... ok
+test_index_on_ec2_imdsv2 (test_app.TestApp.test_index_on_ec2_imdsv2) ... ok
+test_server_name_skips_imds (test_app.TestApp.test_server_name_skips_imds) ... ok
+test_unknown_path_404 (test_app.TestApp.test_unknown_path_404) ... ok
+Ran 7 tests in 3.910s
+OK
+Mutation (metadata() called even when APP_SERVER_NAME set): test_server_name_skips_imds FAILED as expected; file restored.
