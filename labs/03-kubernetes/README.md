@@ -1,6 +1,6 @@
 # Lab 3: Kubernetes Platform: Resource Limits, Autoscaling and GitOps
 
-> **Status: Phase 3 (container and image CI) in progress (2026-12-20): images built, scanned and tested on every pull request; publishing to GitHub Container Registry after the merge still to be proven.** The cluster is built from code each session; sections below marked *planned* describe the agreed design and are rewritten as each phase is built and tested.
+> **Status: Phase 3 (container and image CI) complete (2026-12-21); Phase 4 (Helm chart and team guardrails) next.** The cluster is built from code each session; sections below marked *planned* describe the agreed design and are rewritten as each phase is built and tested.
 > Local lab cluster (kind) on a laptop; lab measurements only; not a production system.
 
 ## 1. Summary
@@ -90,7 +90,7 @@ flowchart TB
 | --- | --- | --- |
 | 1 | Design: scope, decisions, fact checks, README skeleton, ADRs | Complete (2026-12-18) |
 | 2 | Tools and cluster as code; memory measured; NetworkPolicy enforcement test | Complete (2026-12-19) |
-| 3 | Container and image CI: Dockerfile, leaking test job, Trivy, registry | In progress: built and tested on pull requests; first publish after merge pending |
+| 3 | Container and image CI: Dockerfile, leaking test job, Trivy, registry | Complete (2026-12-21) |
 | 4 | Helm chart and team guardrails (quotas, limits, network rules, Pod Security) | Planned |
 | 5 | GitOps with Argo CD and policy as code with Kyverno, tested in CI | Planned |
 | 6 | RBAC and the main drills (memory leak, `git revert` rollback, denied manual change, load test) | Planned |
@@ -115,7 +115,7 @@ flowchart TB
 | kind v0.33.0 ships node images for Kubernetes 1.37 (default), 1.36, 1.35 and 1.34, and asks for images to be pinned by digest | Use a 1.36 node image pinned `@sha256`, if Kyverno 1.20 supports 1.36 (checked at install) (C-4) |
 | kind's documentation does not confirm that its default network plugin (kindnet) enforces NetworkPolicy. **Corrected in Phase 2:** kind's v0.24.0 release notes (2024-08-15) do announce it (through kube-network-policies); only the current documentation pages had been read | Prove enforcement with a deny test in Phase 2; Calico is the fallback (C-1). Proven in Phase 2: enforced, no Calico |
 | The Trivy GitHub actions' version tags were force-pushed to malicious code in March 2026 (CVE-2026-33634) | Install the Trivy binary pinned and checksum-verified; no Trivy actions (C-3) |
-| A new GitHub Container Registry package is private; making it public cannot be undone | Make it public after the first push, with explicit approval, so kind can pull without a token (C-2) |
+| A new GitHub Container Registry package is private; making it public cannot be undone. **Corrected in Phase 3:** GitHub's pages disagree, and the packages published by our workflow, linked to this public repository, were public at once (anonymous pull worked). Whether public is one-way was not tested (the settings page offers "Change visibility") | Make it public after the first push, with explicit approval, so kind can pull without a token (C-2). In Phase 3 it was public without that step; reviewed and accepted by the owner, because the images contain only code that is already public |
 | The LimitRange admission step changes pods before validating webhooks such as Kyverno run | Kyverno also checks the original manifests in CI, where no LimitRange has filled in limits (ADR-004) |
 | Client certificates for people are issued through the Kubernetes CSR API (`kubernetes.io/kube-apiserver-client` signer, minimum lifetime 600 seconds, never approved automatically) | Daily read-only access by certificate; how the certificate's organisation field maps to groups is confirmed in Phase 6 (ADR-003) |
 | ingress-nginx was retired in March 2026 | No ingress controller; k6 runs inside the cluster (B-7) |
@@ -166,12 +166,12 @@ flowchart TB
 | Part | What was done | Result |
 | --- | --- | --- |
 | 3-A | Design P3-1 to P3-8: optional `APP_SERVER_NAME` in the one copy of `app.py`; base image chosen by measurement; a separate leaker image; Trivy as a pinned, verified binary; a new PR job; a publish workflow on `main` only; a run under Pod Security `restricted`; failure tests | Agreed; earlier decisions re-checked (ADR-005 holds; C-3 stands) |
-| 3-B | Facts checked (2026-12-20, release pages and GitHub docs) | Trivy v0.77.0 (2026-12-01): SHA-256 in the published checksum list equals GitHub's record of the file; each file has a Sigstore signature, so verifying it needs cosign (v3.1.7). CVE-2026-33634 hit Trivy 0.69.4 and the Docker Hub images 0.69.5/0.69.6: use the release file, not the Docker Hub image. GHCR: a new package is private; `contents: read` + `packages: write` are enough; a workflow push links the package to the repository |
+| 3-B | Facts checked (2026-12-20, release pages and GitHub docs) | Trivy v0.77.0 (2026-12-01): SHA-256 in the published checksum list equals GitHub's record of the file; each file has a Sigstore signature, so verifying it needs cosign (v3.1.7). CVE-2026-33634 hit Trivy 0.69.4 and the Docker Hub images 0.69.5/0.69.6: use the release file, not the Docker Hub image. GHCR: `contents: read` + `packages: write` are enough; a workflow push links the package to the repository. "A new package is private" turned out to be wrong here (see 3-G) |
 | 3-C | `APP_SERVER_NAME` in [`app.py`](../02-web-tier/ansible/roles/webapp/files/app.py): when set (Kubernetes sets the pod name), the page shows it, HTML-escaped, and the app **never calls the metadata service**; unset, Lab 2 behaves as before. New test `test_server_name_skips_imds` | 7 of 7 app tests pass (the 6 old ones unchanged). A planted bug (metadata called anyway) made the new test fail; restored ([p3-01](evidence/p3-01-tools-cosign-trivy.txt)) |
 | 3-D | cosign and Trivy added to the pinned tools: cosign by SHA-256; Trivy by SHA-256 **and** `cosign verify-blob` against its exact signer, `…/reusable-release.yaml@refs/tags/v0.77.0` (read from the signature's certificate, no wildcard). [`image/app.Dockerfile`](image/app.Dockerfile) and [`image/leaker.Dockerfile`](image/leaker.Dockerfile) (base pinned by digest, `USER 65534:65534`, root-owned read-only files, one `.dockerignore` per Dockerfile that admits only its source file), [`image/leaker/leaker.py`](image/leaker/leaker.py). Base measured: `python:3.15-slim` vs distroless | Signature check proven able to fail: wrong signer tag and a 1-byte change each stopped it ([p3-01](evidence/p3-01-tools-cosign-trivy.txt)). **Distroless chosen**: 0 fixable HIGH/CRITICAL findings vs 1, half the size (table below) ([p3-02](evidence/p3-02-base-image-comparison.txt)) |
 | 3-E | [`tests/restricted-run.sh`](tests/restricted-run.sh): a namespace enforcing Pod Security `restricted`; a root pod must be rejected; the app pod must be admitted without warnings, be Ready, answer `/health`, show its pod name, run as uid 65534 and be unable to write its file system; the leaker job must be `OOMKilled` | All checks passed (twice in a row after a fix). Failure test: an image with `USER 0` was admitted (Pod Security reads the pod spec, not the image) and then stopped by the kubelet: `CreateContainerConfigError: container has runAsNonRoot and image will run as root` ([p3-03](evidence/p3-03-restricted-run.txt)) |
 | 3-F | [`image/build-and-check.sh`](image/build-and-check.sh): one script for laptop, PR and publish (build both images; 7 smoke tests; Trivy check on both; runs every check, fails at the end). New PR job `lab3-image` (no credentials, pushes nothing). New workflow [`lab3-image-publish.yml`](../../.github/workflows/lab3-image-publish.yml): push to `main` with image changes only; `permissions: {}` with `contents: read` + `packages: write` for the one job; rebuilds and re-checks, pushes tag = commit SHA, writes the digests to the job summary. `install-tools.sh` can install only named tools | Locally: 9 of 9 checks; app built on the slim base failed the Trivy check (exit 1); Checkov on the workflows 356 passed, 0 failed; push step simulated against a throwaway local registry, both images pulled back by digest ([p3-04](evidence/p3-04-ci-local-simulation.txt)) |
-| 3-G | PR #40 with a failure test | 11 of 11 checks green, including the new `lab3-image`. Failure test: a commit switching the app's base to the slim image turned `lab3-image` red at the Trivy check (`setuptools` CVE-2025-47273, HIGH, fixed in 78.1.1) while the other 10 stayed green ([p3-05](evidence/p3-05-lab3-image-red.png)); reverted, all green. `lab3-image` was not yet required, so merging stayed possible: added as a required check after the merge. *Pending: merge, first publish, package made public (owner's approval), pull by digest and the `restricted` run with the published images.* |
+| 3-G | PR #40 with a failure test | 11 of 11 checks green, including the new `lab3-image`. Failure test: a commit switching the app's base to the slim image turned `lab3-image` red at the Trivy check (`setuptools` CVE-2025-47273, HIGH, fixed in 78.1.1) while the other 10 stayed green ([p3-05](evidence/p3-05-lab3-image-red.png)); reverted, all green. `lab3-image` was not yet required, so merging stayed possible. **First publish after the merge failed**: `error from registry: denied` on the first push to a package that did not exist yet, which still created the package; a re-run pushed `lab3-app` and was refused on `lab3-leaker`'s first push in the same way, confirming the pattern. Fix in PR #41: up to 3 push attempts, 10 s apart, each logged. After its merge the publish run was green in 39 s, both images on the first attempt, digests in the job summary ([p3-06](evidence/p3-06-first-publish-summary.png), [p3-06a](evidence/p3-06a-publish-retry-log.png)). **The packages were public at once** ([p3-06b](evidence/p3-06b-packages-public.png)), without the approval step planned in ADR-005; reviewed and accepted by the owner. Published images pulled with no stored login, by digest, and run on a fresh cluster that pulled them from GHCR itself (no `kind load`): all `restricted` checks passed, and the image each pod ran equals the published digest ([p3-07](evidence/p3-07-published-images-restricted-run.txt)). `lab3-image` added to the required checks: 10 ([p3-08](evidence/p3-08-required-checks.png), [p3-08b](evidence/p3-08b-required-checks-api.txt)) |
 
 **Measurements (lab measurements, 2026-12-20; Trivy 0.77.0, vulnerability database of 2026-12-20):**
 
@@ -201,10 +201,15 @@ flowchart TB
 | The publish summary would print a broken image name for a registry with a port | `${ref%%:*}` cuts at the **first** colon (`localhost:5555/...`) | `${ref%:*}` (last colon). Found by simulating the push against a local registry; `ghcr.io` has no port, so it would have stayed hidden |
 | shellcheck SC2337 in the new script | Same pipe race as Phase 2 (`curl … \| grep -q`) | `grep -q … <<<"$(curl …)"` |
 | A local clean-up deleted the wrong image | Images were removed by image ID, which a pulled copy shared with `lab3-app:local` | Rebuilt; clean up by name only |
+| First publish failed: `error from registry: denied` on push, right after a successful login | GHCR refused the **first** push to a package that did not exist yet, but created the package; the next push worked (seen for both packages). Described in several project issue reports, not in GitHub's documentation | Push step retries up to 3 times, 10 s apart; a lasting error still fails after the third attempt. Tested with a fake `docker` in 4 cases (denied once, denied 3 times, no digest, all OK) |
+| Packages public without the planned approval | Two GitHub pages disagree on visibility; the "private first" one was relied on without a test | Accepted by the owner (images contain only public code); fact rows corrected; lesson below |
+| `lab3-image` showed in the ruleset form but was not required | The new check had been added on the page but the ruleset was not saved | Saved; checked through the API (9 before, 10 after) rather than trusting the page |
 
 **Known limits:**
 - The vulnerability database changes daily, so an image that passed may fail later with no code change. That is the intended behaviour: a new fixable CVE should block.
 - cosign itself is checked by SHA-256 only: nothing trusted is available yet to verify its signature.
+- The repository's role on both packages is **Admin**, set automatically when the workflow created them ([p3-06b](evidence/p3-06b-packages-public.png)); the workflow only needs write. Possible tightening: set the role to Write in the package settings.
+- The images are not signed yet (cosign signing of our own images is a stretch item, Phase 7); the digest recorded by the publish run is what ties a deploy to the scanned build.
 - The required `checkov` job scans Terraform and workflows only. The Dockerfiles pass Checkov's Dockerfile checks locally (32 passed, 4 skipped with reasons: `FROM ${BASE}` cannot be resolved, and Kubernetes ignores `HEALTHCHECK`), but CI does not run them.
 
 ## 7. Testing and validation
@@ -221,6 +226,8 @@ flowchart TB
 | Image smoke tests: `/health`, pod name, uid 65534, read-only, clean stop; leaker stops at its limit and is killed at 64 MiB | 3 | 9 of 9 checks (laptop and CI) | [p3-04](evidence/p3-04-ci-local-simulation.txt) |
 | Trivy check blocks fixable HIGH/CRITICAL findings | 3 | Slim base: red locally and on PR #40; distroless: green | [p3-02](evidence/p3-02-base-image-comparison.txt), [p3-05](evidence/p3-05-lab3-image-red.png) |
 | Pod Security `restricted`: root pod rejected, app admitted without warnings, leaker `OOMKilled`; root image stopped by the kubelet | 3 | Passed; failure test as expected | [p3-03](evidence/p3-03-restricted-run.txt) |
+| Publish from `main` only: images rebuilt, re-checked, pushed; push retried on a first-push refusal | 3 | First run failed (first push refused), fixed, then green in 39 s | [p3-06](evidence/p3-06-first-publish-summary.png), [p3-06a](evidence/p3-06a-publish-retry-log.png) |
+| Published images pulled anonymously by digest and run under `restricted` on a fresh cluster; image run = published digest | 3 | Passed (all checks, 27 s including the pulls) | [p3-07](evidence/p3-07-published-images-restricted-run.txt) |
 
 *Planned:* Helm lint and manifest validation; Kyverno policy tests with good and bad manifests (100% of bad ones rejected); an RBAC `kubectl auth can-i` matrix; a k6 load test (2 pods to the autoscaler maximum and back); a full rebuild of the cluster from Git, timed.
 
@@ -244,6 +251,7 @@ Rows in the portfolio [control matrix](../../docs/compliance/control-matrix.md#l
 | 3.02 | Tools are installed only after checksum and, where published, signature checks | SI-7(15); CM-14 | 2, 3 | [p2-01](evidence/p2-01-tool-install.txt), [p3-01](evidence/p3-01-tools-cosign-trivy.txt) |
 | 3.03 | Containers run with least functionality and least privilege | CM-7; AC-6 | 3 | [p3-02](evidence/p3-02-base-image-comparison.txt), [p3-03](evidence/p3-03-restricted-run.txt) |
 | 3.04 | Images are built and tested by CI on every pull request, and the test is shown to fail | SA-11 | 3 | [p3-04](evidence/p3-04-ci-local-simulation.txt), [p3-05](evidence/p3-05-lab3-image-red.png) |
+| 3.05 | Only reviewed code on `main` can publish images, with a short-lived token limited to packages; what runs is pinned to the published digest | CM-5; AC-6 | 3 | [p3-06](evidence/p3-06-first-publish-summary.png), [p3-07](evidence/p3-07-published-images-restricted-run.txt), [p3-08b](evidence/p3-08b-required-checks-api.txt) |
 
 *Planned for later phases:* CM-6, SC-7, SC-6, CP-10; CIS Kubernetes Benchmark (version pinned when used) and NIST SP 800-190 (Application Container Security Guide). Implements controls aligned to these frameworks; not a compliance claim.
 
@@ -256,7 +264,7 @@ Rows in the portfolio [control matrix](../../docs/compliance/control-matrix.md#l
 
 ## 12. Cleanup
 
-Every session ends with [`cluster/down.sh`](cluster/down.sh): it deletes the cluster and fails unless no kind containers and no `kind-lab3` kubectl context are left (verified in every Phase 2 session, [p2-05](evidence/p2-05-cluster-down.txt)). The node image stays in Docker's local cache (about 1 GB) so the next `up` takes about 40 s. *Planned:* the registry keeps the images (public, free).
+Every session ends with [`cluster/down.sh`](cluster/down.sh): it deletes the cluster and fails unless no kind containers and no `kind-lab3` kubectl context are left (verified in every Phase 2 session, [p2-05](evidence/p2-05-cluster-down.txt)). The node image stays in Docker's local cache (about 1 GB) so the next `up` takes about 40 s. GitHub Container Registry keeps the published images (public packages are free); nothing to delete per session.
 
 ## 13. Results: before and after
 
@@ -264,8 +272,11 @@ Every session ends with [`cluster/down.sh`](cluster/down.sh): it deletes the clu
 
 ## 14. Lessons learned
 
-*Filled in during the build.*
+- **When two official pages disagree, test the uncertain behaviour on something harmless before relying on it** (Phase 3: package visibility). The approval step for going public was planned around the page that turned out to be wrong for this setup.
+- **Simulate what you cannot run yet.** A throwaway local registry found a real bug in the publish step before the first publish; it could not have found the GHCR first-push refusal, which only the real registry showed.
+- **Read state from the API, not from a form.** A check shown in the ruleset page was not in force until saved.
+- **A blocking control needs two layers when one cannot see everything.** Pod Security reads the pod spec; only the kubelet sees the image's user (Phase 3 failure test).
 
 ## 15. Next
 
-Phase 3, remaining: merge, first publish to GitHub Container Registry, package made public (owner's approval), pull by digest and the `restricted` run with the published images; `lab3-image` becomes a required check. Then Phase 4: Helm chart and team guardrails (quotas, limits, network rules, Pod Security).
+Phase 4: a Helm chart for the app (by image digest) and team guardrails: namespaces with quotas, default limits, default-deny network rules and Pod Security `restricted`.

@@ -28,6 +28,13 @@ In March 2026 an attacker published a malicious Trivy release (0.69.4) and force
 - Negative: a deploy needs one extra pull request after the image is pushed. Accepted: it is the reviewed, revertible step the lab is about.
 - Scan results change over time as new vulnerabilities are published; a scan that passed may fail later on the same image. Expected; recorded when it happens.
 
+## Implementation note (Phase 3, 2026-12-21)
+
+- Built as decided: `lab3-image` on every pull request (required since 2026-12-21); `lab3-image-publish.yml` on `main` only; Trivy as a pinned binary, its Sigstore signature verified with cosign; images tagged with the commit SHA and recorded by digest.
+- **Visibility differed from the plan.** The packages, pushed by the workflow and linked to this public repository, were **public at once**: the separate approval step never happened. GitHub's pages disagree on this, and the plan relied on the "private first" one without testing it. Reviewed and **accepted by the owner** (2026-12-21): the images contain only code that is already public. Whether public can be reversed was not tested.
+- **The first push to a new package is refused** (`denied`) by GHCR, which still creates the package; the next push works. The publish step retries up to 3 times.
+- The repository's role on the packages is Admin (set automatically); Write would be enough. Left as a possible tightening.
+
 ## Alternatives considered
 
 1. **CI commits the new tag to `main`, or Argo CD Image Updater changes it.** Rejected: needs a bypass of branch protection or an extra writer with repository credentials.
