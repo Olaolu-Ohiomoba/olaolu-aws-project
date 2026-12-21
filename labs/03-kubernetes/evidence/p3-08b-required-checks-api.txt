@@ -1,0 +1,15 @@
+Lab 3 Phase 3: required status checks on main, read from the GitHub API (2026-12-21, anonymous GET /repos/Olaolu-Ohiomoba/olaolu-aws-project/rules/branches/main)
+
+Before Save changes (read 3 times, several minutes apart): 9 checks, no lab3-image (the screenshot of the unsaved form already showed lab3-image).
+After Save changes:
+10 required checks:
+  - fmt-validate
+  - plan (dev)
+  - plan (prod)
+  - checkov
+  - gitleaks
+  - trust-test
+  - lab2-checks
+  - lab6-checks
+  - lab3-checks
+  - lab3-image

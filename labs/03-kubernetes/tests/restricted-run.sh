@@ -145,4 +145,6 @@ ok "leaker OOMKilled, exit 137 (last log: ${last})"
 
 echo "== 4. Admitted pods"
 k -n "${ns}" get pods -o custom-columns='POD:.metadata.name,STATUS:.status.phase,IMAGE:.spec.containers[0].image'
+echo "Image each node actually ran (imageID):"
+k -n "${ns}" get pods -o jsonpath='{range .items[*]}  {.metadata.name}: {.status.containerStatuses[0].imageID}{"\n"}{end}'
 echo "All checks passed"
