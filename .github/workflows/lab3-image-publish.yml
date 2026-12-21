@@ -7,8 +7,12 @@ name: Lab 3 image publish
 # nothing built from a pull request is trusted for publishing.
 #   tag    = full commit SHA (never "latest"); deploys use the digest (ADR-005)
 #   digest = written to the job summary
-# Visibility: GHCR makes a new package private. Making it public is a manual step,
-# with Olu's yes, in the package settings (one-way).
+# Visibility: GitHub's docs disagree on it. Observed on the first publish (2026-12-20):
+# packages pushed by this workflow, linked to this public repository, were public at
+# once (anonymous pull worked); no separate approval step happened. Accepted by Olu
+# (the images hold only code that is already public).
+# First push to a NEW package: GHCR answered "denied" but created the package; the next
+# push worked (seen for both packages, 2026-12-20/21). The push step therefore retries.
 on:
   push:
     branches: [main]
@@ -62,6 +66,21 @@ jobs:
 
       - name: Push and record digests
         run: |
+          # Up to 3 attempts, 10 s apart: a new package's first push is refused (see top).
+          # Any other lasting error still fails the job after the third attempt.
+          push_with_retry() { # ref -> push output on stdout; attempts logged on stderr
+            local ref=$1 attempt out
+            for attempt in 1 2 3; do
+              if out=$(docker push "$ref" 2>&1); then
+                echo "push attempt ${attempt}/3 for ${ref}: OK" >&2
+                echo "$out"
+                return 0
+              fi
+              echo "push attempt ${attempt}/3 for ${ref} failed: $(tail -1 <<<"$out")" >&2
+              if ((attempt < 3)); then sleep 10; fi
+            done
+            return 1
+          }
           {
             echo "## Lab 3 images published"
             echo
@@ -71,7 +90,7 @@ jobs:
             echo "|---|---|"
           } >> "$GITHUB_STEP_SUMMARY"
           for ref in "$APP_REF" "$LEAKER_REF"; do
-            out=$(docker push "$ref")
+            out=$(push_with_retry "$ref") || { echo "push failed 3 times for $ref"; exit 1; }
             echo "$out"
             digest=$(grep -oE 'digest: sha256:[0-9a-f]{64}' <<<"$out" | head -1 | cut -d' ' -f2)
             [[ -n "$digest" ]] || { echo "no digest in push output for $ref"; exit 1; }
