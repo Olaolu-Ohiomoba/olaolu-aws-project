@@ -78,3 +78,21 @@ spec:
       ports:
         - {protocol: UDP, port: 53}
         - {protocol: TCP, port: 53}
+---
+# The web pods accept port 8080 from the load-test namespace only. The chart's
+# Service maps port 80 to 8080; policies see the pod port (8080).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-web-from-load-test
+  namespace: team-web
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: web}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: load-test}
+      ports:
+        - {protocol: TCP, port: 8080}
