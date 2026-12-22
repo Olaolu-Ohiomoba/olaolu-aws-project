@@ -16,6 +16,10 @@ name: Terraform PR
 #                    /health, OOM kill) and Trivy gate (fixable HIGH/CRITICAL fail);
 #                    pushes nothing, no credentials (Lab 3 Phase 3). Publishing is a
 #                    separate workflow on main only (lab3-image-publish.yml).
+#   lab3-cluster  -> Lab 3 Helm chart + team guardrails: chart lint and guard tests, checkov on
+#                    the rendered manifests, then a throw-away kind cluster on the runner:
+#                    platform, helm install, tests/guardrails-test.sh; no credentials
+#                    (Lab 3 Phase 4)
 #   cost-estimate -> Infracost cost comment for the roots in infracost.yml; comment only,
 #                    NOT a required check (a vendor outage must not block merges); no AWS
 #                    credentials (Lab 6 Phase 3)
@@ -102,13 +106,14 @@ jobs:
         # Proves the custom checks load and can fail (ADR-002); runs the real checkov command.
         run: python3 -m unittest discover -s labs/06-finops/policies/tests -v
 
-      - name: checkov (Terraform + GitHub Actions + Lab 6 tag rule)
+      - name: checkov (Terraform + GitHub Actions + Dockerfiles + Lab 6 tag rule)
         # Fails on any finding that isn't fixed or skipped in the code with a written reason.
         # The Lab 6 tag standard (CKV_OLAOLU_1/2) runs on every root; its example roots
-        # are skipped here because half of them are bad on purpose.
+        # are skipped here because half of them are bad on purpose. Dockerfiles added in
+        # Lab 3 Phase 4 (P4-8): until then only the lab3-image job looked at them.
         run: |
           checkov --version
-          checkov -d . --framework terraform github_actions --compact --quiet --skip-download \
+          checkov -d . --framework terraform github_actions dockerfile --compact --quiet --skip-download \
             --external-checks-dir labs/06-finops/policies/checks \
             --skip-path labs/06-finops/policies/tests
 
@@ -223,7 +228,8 @@ jobs:
           python -m unittest discover -s labs/06-finops/janitor/tests -v
 
   # Lab 3 checks (Lab 3 Phase 2). Runs always, so it can be a required check. No credentials:
-  # CI never touches the cluster (B-12). Later phases add image scan, Helm and policy tests here.
+  # CI never touches the laptop cluster (B-12). Image scan: lab3-image; chart and guardrails
+  # on a throw-away cluster: lab3-cluster.
   lab3-checks:
     name: lab3-checks
     runs-on: ubuntu-latest
@@ -272,6 +278,85 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: labs/03-kubernetes/image/build-and-check.sh "lab3-app:pr-${HEAD_SHA}" "lab3-leaker:pr-${HEAD_SHA}" "${HEAD_SHA}"
+
+  # Lab 3 chart + team guardrails on a REAL cluster (Lab 3 Phase 4, P4-7). Runs always, so it
+  # can be a required check. The kind cluster lives only inside this runner and is thrown
+  # away with it; no credentials, and nothing reaches the laptop cluster (B-12 holds: CI
+  # never touches it). Uses the last PUBLISHED app image by digest: lab3-image tests a PR's
+  # own image; this job tests the chart and platform with a known-good one.
+  lab3-cluster:
+    name: lab3-cluster
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WEB_REPOSITORY: ghcr.io/olaolu-ohiomoba/lab3-app
+      # Published by lab3-image-publish.yml from 6ff250b (Lab 3 Phase 3, evidence p3-06/p3-07).
+      WEB_DIGEST: sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493
+    defaults:
+      run:
+        working-directory: labs/03-kubernetes
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install kind, kubectl, Helm (pinned in versions.env; SHA-256 + Helm signature verified)
+        run: |
+          INSTALL_DIR="$RUNNER_TEMP/bin" cluster/install-tools.sh kind kubectl helm
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Chart checks (lint, and the guards must FAIL on bad input)
+        # helm lint only WARNS when the required digest is missing (found in Phase 4C), so
+        # the digest guard is proven with helm template, which must fail.
+        run: |
+          helm lint charts/web --strict --set image.digest="${WEB_DIGEST}"
+          if helm template web charts/web >/dev/null 2>"$RUNNER_TEMP/err.txt"; then
+            echo "::error::chart rendered WITHOUT an image digest"; exit 1
+          fi
+          grep -q 'image.digest is required' "$RUNNER_TEMP/err.txt" && echo "ok: no digest -> refused"
+          if helm template web charts/web --set image.digest=latest >/dev/null 2>"$RUNNER_TEMP/err.txt"; then
+            echo "::error::chart rendered with a TAG instead of a digest"; exit 1
+          fi
+          grep -q "does not match pattern" "$RUNNER_TEMP/err.txt" && echo "ok: tag -> refused by values.schema.json"
+
+      - name: Install Checkov (pinned version, private virtual environment)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/checkov"
+          "$RUNNER_TEMP/checkov/bin/pip" install --quiet "checkov==${CHECKOV_VERSION}"
+
+      - name: checkov (Kubernetes checks on the rendered chart + team platform)
+        run: |
+          mkdir -p "$RUNNER_TEMP/rendered"
+          helm template web charts/web -n team-web --set image.digest="${WEB_DIGEST}" > "$RUNNER_TEMP/rendered/web.yaml"
+          cp platform/teams/*.yaml "$RUNNER_TEMP/rendered/"
+          "$RUNNER_TEMP/checkov/bin/checkov" -d "$RUNNER_TEMP/rendered" --framework kubernetes --compact --quiet --skip-download
+
+      - name: Cluster up (same script as the laptop)
+        run: |
+          grep PRETTY_NAME /etc/os-release
+          cluster/up.sh
+
+      - name: Team platform + manual helm install (timed)
+        run: |
+          kubectl --context kind-lab3 apply -f platform/teams/
+          start=$(date +%s)
+          helm --kube-context kind-lab3 install web charts/web -n team-web \
+            --set image.digest="${WEB_DIGEST}" --wait --timeout 5m
+          echo "helm install --wait took $(( $(date +%s) - start )) s"
+
+      - name: Guardrails test (admission + network, baseline first)
+        run: tests/guardrails-test.sh "${WEB_REPOSITORY}@${WEB_DIGEST}"
+
+      - name: Diagnostics (only on failure)
+        if: failure()
+        run: |
+          kubectl --context kind-lab3 get pods -A -o wide || true
+          kubectl --context kind-lab3 get events -A --sort-by=.lastTimestamp | tail -40 || true
+
+      - name: Cluster down
+        if: always()
+        run: cluster/down.sh || true
 
   plan:
     name: plan (${{ matrix.env }})
