@@ -1,0 +1,4 @@
+# Set by cluster/bootstrap-gitops.sh: the laptop uses main; CI passes the pull request's
+# exact commit SHA, so every child Application tests what will be merged (R2).
+repoURL: https://github.com/Olaolu-Ohiomoba/olaolu-aws-project.git
+revision: main

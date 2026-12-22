@@ -1,0 +1,28 @@
+# The web chart; the deployed image digest lives in gitops/web/values.yaml (ADR-005: a
+# deploy is a pull request that changes that one line). Wave 3: after the platform.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.revision }}
+    path: labs/03-kubernetes/charts/web
+    helm:
+      releaseName: web
+      valueFiles:
+        - ../../gitops/web/values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: team-web
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
