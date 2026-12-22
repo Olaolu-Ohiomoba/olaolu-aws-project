@@ -1,0 +1,186 @@
+# Lab 3 Phase 4: chart tests, Checkov results and the local simulation of the lab3-cluster CI job (lab, laptop, 2026-12-22)
+# Helm v4.3.3+gcd79a89; Checkov 3.4.14 (same pin as CI). Chart tests re-run on 2026-12-22 for this file (first run 2026-12-21, same results).
+
+## Chart tests
+-- T1 helm lint --strict, digest given (expect pass)
+1 chart(s) linted, 0 chart(s) failed
+exit 0
+-- T2 helm lint --strict, NO digest (FINDING: passes, only a warning)
+level=WARN msg="missing required values" message="image.digest is required: deploy by digest (sha256:...), never by tag (ADR-005)"
+1 chart(s) linted, 0 chart(s) failed
+exit 0
+-- T2b helm template, NO digest (expect fail)
+Error: execution error at (web/templates/deployment.yaml:39:20): image.digest is required: deploy by digest (sha256:...), never by tag (ADR-005)
+exit 1
+-- T3 digest=latest, a tag (expect fail)
+- at '/image/digest': 'latest' does not match pattern '^(sha256:[a-f0-9]{64})?$'
+exit 1
+-- T4 runAsNonRoot=false (expect fail)
+- at '/podSecurityContext/runAsNonRoot': value must be true
+exit 1
+-- T5 replicaCount=7 (expect fail)
+- at '/replicaCount': maximum: got 7, want 4
+exit 1
+-- T6 autoscaling.enabled=true (expect HPA, no replicas field)
+kind: Service
+kind: Deployment
+kind: HorizontalPodAutoscaler
+-- T7 default render: kinds
+kind: Service
+kind: Deployment
+          image: ghcr.io/olaolu-ohiomoba/lab3-app@sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493
+
+## Checkov, required checkov job command with the dockerfile framework added (repository root, branch lab3-phase4-chart as committed, exit 0)
+dockerfile scan results:
+Passed checks: 32, Failed checks: 0, Skipped checks: 4
+github_actions scan results:
+Passed checks: 400, Failed checks: 0, Skipped checks: 0
+terraform scan results:
+Passed checks: 338, Failed checks: 0, Skipped checks: 30
+
+## Local simulation of the lab3-cluster job (every run: block from the workflow, in order), 2026-12-22: exit 0 in 171 s
+
+##### STEP: Install kind, kubectl, Helm (pinned in versions.env; SHA-256 + Helm signature verified)
+kind v0.33.0: SHA-256 OK (aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d)
+kubectl v1.36.8: SHA-256 OK (ce77dd448bc306a1dee7b5913fa805b2dd1d6039340b8032b17be1b1c0c79f4d)
+helm v4.3.3: SHA-256 OK (6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656)
+helm v4.3.3: signature OK (key BF888333D96A1C18E2682AAED79D67C9EC016739)
+Installed into $RUNNER_TEMP/bin:
+kind v0.33.0 go1.26.7 linux/amd64
+Client Version: v1.36.8
+Kustomize Version: v5.8.1
+v4.3.3+gcd79a89
+##### took 8 s, failed=0
+
+##### STEP: Chart checks (lint, and the guards must FAIL on bad input)
+==> Linting charts/web
+[INFO] Chart.yaml: icon is recommended
+
+1 chart(s) linted, 0 chart(s) failed
+ok: no digest -> refused
+ok: tag -> refused by values.schema.json
+##### took 1 s, failed=0
+
+##### STEP: Install Checkov (pinned version, private virtual environment)
+##### took 31 s, failed=0
+
+##### STEP: checkov (Kubernetes checks on the rendered chart + team platform)
+kubernetes scan results:
+
+Passed checks: 90, Failed checks: 0, Skipped checks: 0
+
+
+##### took 4 s, failed=0
+
+##### STEP: Cluster up (same script as the laptop)
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+Memory before (MiB):
+               total        used        free      shared  buff/cache   available
+Mem:           15866        1544       10767          49        3846       14322
+Creating cluster "lab3" ...
+ • Ensuring node image (kindest/node:v1.36.4) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.36.4) 🖼️
+ • Preparing nodes 📦 📦 📦   ...
+ ✓ Preparing nodes 📦 📦 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+ • Joining worker nodes 🚜  ...
+ ✓ Joining worker nodes 🚜
+ • Waiting ≤ 5m0s for control-plane = Ready ⏳  ...
+ ✓ Waiting ≤ 5m0s for control-plane = Ready ⏳
+ • Ready after 8s 💚
+Set kubectl context to "kind-lab3"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-lab3
+
+Have a question, bug, or feature request? Let us know! https://kind.sigs.k8s.io/#community 🙂
+node/lab3-control-plane condition met
+node/lab3-worker condition met
+node/lab3-worker2 condition met
+Cluster 'lab3' ready in 38 s
+NAME                 STATUS   ROLES           AGE   VERSION   INTERNAL-IP   EXTERNAL-IP   OS-IMAGE                       KERNEL-VERSION                             CONTAINER-RUNTIME
+lab3-control-plane   Ready    control-plane   25s   v1.36.4   172.19.0.4    <none>        Debian GNU/Linux 13 (trixie)   6.6.87.2-microsoft-standard-WSL2 (amd64)   containerd://2.3.4
+lab3-worker          Ready    <none>          12s   v1.36.4   172.19.0.3    <none>        Debian GNU/Linux 13 (trixie)   6.6.87.2-microsoft-standard-WSL2 (amd64)   containerd://2.3.4
+lab3-worker2         Ready    <none>          13s   v1.36.4   172.19.0.2    <none>        Debian GNU/Linux 13 (trixie)   6.6.87.2-microsoft-standard-WSL2 (amd64)   containerd://2.3.4
+Node image digest (expected sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed):
+  lab3-worker: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+  lab3-worker2: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+  lab3-control-plane: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+Memory after (MiB):
+               total        used        free      shared  buff/cache   available
+Mem:           15866        2302        7743          75        6140       13563
+Node containers:
+lab3-worker  125.4MiB / 15.49GiB  2.59%
+lab3-worker2  125.3MiB / 15.49GiB  3.10%
+lab3-control-plane  542.3MiB / 15.49GiB  17.55%
+##### took 41 s, failed=0
+
+##### STEP: Team platform + manual helm install (timed)
+namespace/load-test created
+limitrange/container-limits created
+resourcequota/team-quota created
+networkpolicy.networking.k8s.io/default-deny-all created
+networkpolicy.networking.k8s.io/allow-dns-egress created
+networkpolicy.networking.k8s.io/allow-egress-to-web created
+namespace/team-batch created
+limitrange/container-limits created
+resourcequota/team-quota created
+networkpolicy.networking.k8s.io/default-deny-all created
+networkpolicy.networking.k8s.io/allow-dns-egress created
+namespace/team-web created
+limitrange/container-limits created
+resourcequota/team-quota created
+networkpolicy.networking.k8s.io/default-deny-all created
+networkpolicy.networking.k8s.io/allow-dns-egress created
+networkpolicy.networking.k8s.io/allow-web-from-load-test created
+NAME: web
+LAST DEPLOYED: Tue Dec 22 09:14:01 2026
+NAMESPACE: team-web
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+helm install --wait took 13 s
+##### took 13 s, failed=0
+
+##### STEP: Guardrails test (admission + network, baseline first)
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-r4bjt" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.213.234
+PASS  N2 load-test DNS lookup: OK 10.96.213.234
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-pv9xs web-7c56864677-zdgcw
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+PASS  N7 no-policy namespace -> team-batch pod 10.244.1.6:8080 (team-batch ingress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed
+##### took 71 s, failed=0
+
+##### STEP: Diagnostics (only on failure)
+skipped
+##### took 0 s, failed=0
+
+##### STEP: Cluster down
+Deleting cluster "lab3" ...
+Deleted nodes: ["lab3-worker" "lab3-worker2" "lab3-control-plane"]
+Deleted in 2 s
+Node containers left: 0
+Kubeconfig context kind-lab3: removed
+##### took 2 s, failed=0

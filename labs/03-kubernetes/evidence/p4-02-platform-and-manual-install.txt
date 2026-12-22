@@ -1,0 +1,65 @@
+# Lab 3 Phase 4, part 4E-1: cluster up, team platform applied, timed manual helm install (P4-6 "before" for GitOps)
+# Date: 2026-12-21. Lab measurement on the laptop kind cluster.
+
+Memory before (MiB):
+Mem:           15866        1563       12573          49        2022       14303
+Cluster 'lab3' ready in 41 s
+  lab3-worker2: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+  lab3-control-plane: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+  lab3-worker: sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed OK
+Memory after (MiB):
+Mem:           15866        2329        8833          76        5022       13537
+== apply platform
+namespace/load-test created
+limitrange/container-limits created
+resourcequota/team-quota created
+networkpolicy.networking.k8s.io/default-deny-all created
+networkpolicy.networking.k8s.io/allow-dns-egress created
+networkpolicy.networking.k8s.io/allow-egress-to-web created
+namespace/team-batch created
+limitrange/container-limits created
+resourcequota/team-quota created
+networkpolicy.networking.k8s.io/default-deny-all created
+networkpolicy.networking.k8s.io/allow-dns-egress created
+namespace/team-web created
+limitrange/container-limits created
+resourcequota/team-quota created
+networkpolicy.networking.k8s.io/default-deny-all created
+networkpolicy.networking.k8s.io/allow-dns-egress created
+networkpolicy.networking.k8s.io/allow-web-from-load-test created
+== timed manual helm install (P4-6)
+NAME: web
+LAST DEPLOYED: Mon Dec 21 17:00:15 2026
+NAMESPACE: team-web
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+helm install --wait took 11.2 s
+== pods
+NAME                   READY   STATUS    RESTARTS   AGE   IP           NODE           NOMINATED NODE   READINESS GATES
+web-7c56864677-2h8qg   1/1     Running   0          11s   10.244.2.2   lab3-worker2   <none>           <none>
+web-7c56864677-g45fh   1/1     Running   0          11s   10.244.1.2   lab3-worker    <none>           <none>
+== quota use
+NAMESPACE    NAME         REQUEST                                                                                                                 LIMIT                                         AGE
+load-test    team-quota   pods: 0/2, requests.cpu: 0/200m, requests.memory: 0/128Mi, services.loadbalancers: 0/0, services.nodeports: 0/0         limits.cpu: 0/2, limits.memory: 0/256Mi       12s
+team-batch   team-quota   pods: 0/3, requests.cpu: 0/300m, requests.memory: 0/192Mi, services.loadbalancers: 0/0, services.nodeports: 0/0         limits.cpu: 0/1, limits.memory: 0/256Mi       12s
+team-web     team-quota   pods: 2/6, requests.cpu: 100m/500m, requests.memory: 64Mi/256Mi, services.loadbalancers: 0/0, services.nodeports: 0/0   limits.cpu: 1/3, limits.memory: 128Mi/512Mi   12s
+== limitrange
+NAMESPACE    NAME               CREATED AT
+load-test    container-limits   2026-12-21T23:00:15Z
+team-batch   container-limits   2026-12-21T23:00:15Z
+team-web     container-limits   2026-12-21T23:00:15Z
+== netpol
+NAMESPACE    NAME                       POD-SELECTOR                 AGE
+load-test    allow-dns-egress           <none>                       12s
+load-test    allow-egress-to-web        <none>                       12s
+load-test    default-deny-all           <none>                       12s
+team-batch   allow-dns-egress           <none>                       12s
+team-batch   default-deny-all           <none>                       12s
+team-web     allow-dns-egress           <none>                       12s
+team-web     allow-web-from-load-test   app.kubernetes.io/name=web   12s
+team-web     default-deny-all           <none>                       12s
+== PSA labels team-web
+NAME       STATUS   AGE   LABELS
+team-web   Active   12s   kubernetes.io/metadata.name=team-web,lab3/team=web,pod-security.kubernetes.io/audit-version=v1.36,pod-security.kubernetes.io/audit=restricted,pod-security.kubernetes.io/enforce-version=v1.36,pod-security.kubernetes.io/enforce=restricted,pod-security.kubernetes.io/warn-version=v1.36,pod-security.kubernetes.io/warn=restricted

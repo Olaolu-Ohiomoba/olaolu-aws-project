@@ -1,0 +1,45 @@
+# Lab 3 Phase 4, part 4E-4 (P4-9): the two tests left open in Phase 2, plus a chart wrong-digest test (lab, laptop kind cluster, 2026-12-22)
+# 4b uses a SCRATCH COPY of cluster/ with the digest removed from KIND_NODE_IMAGE; the repo files were not changed.
+
+### 4c chart with a wrong (well-formed) digest: helm install --wait must FAIL
+Error: INSTALLATION FAILED: resource Deployment/team-web/bad not ready. status: InProgress, message: Available: 0/2
+context deadline exceeded
+helm exit 1 after 60 s
+POD                    WAITING
+bad-6d8dc49b49-gwk2d   ErrImagePull
+bad-6d8dc49b49-j42k9   ErrImagePull
+Failed to pull image "ghcr.io/olaolu-ohiomoba/lab3-app@sha256:0000000000000000000000000000000000000000000000000000000000000000": rpc error: code = NotFound desc = failed to pull and unpack image "ghcr.io/olaolu-ohiomoba/
+release "bad" uninstalled
+NAME	NAMESPACE	REVISION	UPDATED                                	STATUS  	CHART    	APP VERSION
+web 	team-web 	1       	2026-12-22 08:42:43.268507921 -0600 CST	deployed	web-0.1.0	           
+
+### 4a up.sh while cluster lab3 exists: must REFUSE and leave it untouched
+ERROR: cluster 'lab3' already exists: run down.sh first (every session starts from code)
+up.sh exit 1
+node containers before:
+14f197345e5f lab3-worker 17 minutes ago
+73d7c0a21f13 lab3-worker2 17 minutes ago
+98320dcd2caf lab3-control-plane 17 minutes ago
+node containers unchanged: OK
+web   2/2   2     2     16m
+
+### 4b node image digest check with the digest removed from the pin (scratch copy only)
+Deleting cluster "lab3" ...
+Deleted nodes: ["lab3-worker" "lab3-control-plane" "lab3-worker2"]
+Kubeconfig context kind-lab3: removed
+diff repo pin vs scratch pin:
+13c13
+< KIND_NODE_IMAGE=kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
+---
+> KIND_NODE_IMAGE=kindest/node:v1.36.4
+Cluster 'lab3' ready in 38 s
+ERROR: lab3-control-plane runs sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed, not the pinned kindest/node:v1.36.4
+up.sh (unpinned copy) exit 1
+image the nodes run:
+lab3-control-plane kindest/node:v1.36.4
+lab3-worker2 kindest/node:v1.36.4
+lab3-worker kindest/node:v1.36.4
+Deleting cluster "lab3" ...
+Deleted nodes: ["lab3-control-plane" "lab3-worker2" "lab3-worker"]
+Node containers left: 0
+Kubeconfig context kind-lab3: removed

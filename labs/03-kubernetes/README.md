@@ -1,6 +1,6 @@
 # Lab 3: Kubernetes Platform: Resource Limits, Autoscaling and GitOps
 
-> **Status: Phase 3 (container and image CI) complete (2026-12-21); Phase 4 (Helm chart and team guardrails) next.** The cluster is built from code each session; sections below marked *planned* describe the agreed design and are rewritten as each phase is built and tested.
+> **Status: Phase 4 (Helm chart and team guardrails) complete (2026-12-22); Phase 5 (GitOps with Argo CD and Kyverno policies) next.** The cluster is built from code each session; sections below marked *planned* describe the agreed design and are rewritten as each phase is built and tested.
 > Local lab cluster (kind) on a laptop; lab measurements only; not a production system.
 
 ## 1. Summary
@@ -91,7 +91,7 @@ flowchart TB
 | 1 | Design: scope, decisions, fact checks, README skeleton, ADRs | Complete (2026-12-18) |
 | 2 | Tools and cluster as code; memory measured; NetworkPolicy enforcement test | Complete (2026-12-19) |
 | 3 | Container and image CI: Dockerfile, leaking test job, Trivy, registry | Complete (2026-12-21) |
-| 4 | Helm chart and team guardrails (quotas, limits, network rules, Pod Security) | Planned |
+| 4 | Helm chart and team guardrails (quotas, limits, network rules, Pod Security) | Complete (2026-12-22) |
 | 5 | GitOps with Argo CD and policy as code with Kyverno, tested in CI | Planned |
 | 6 | RBAC and the main drills (memory leak, `git revert` rollback, denied manual change, load test) | Planned |
 | 7 | Stretch, optional: disruption budget and node drain, further failure drills, image signing | Planned |
@@ -157,7 +157,7 @@ flowchart TB
 | gitleaks (generic-api-key) flagged `HELM_SIGNING_KEY_FPR` in `versions.env` before the push | The name contains `KEY` next to a long random-looking value; the value is the fingerprint of Helm's **public** release-signing key, published in Helm's `KEYS` file, not a secret | One-line `# gitleaks:allow` marker with the reason on that line (reviewed exception, only this line); not a renamed variable, which would hide the finding instead of recording the decision |
 | shellcheck publishes no checksum file | — | Pinned the SHA-256 GitHub records for the release file (matched a download). Weaker than a checksum published by the authors: catches a changed or tampered download, not a bad upload. Accepted for a linter in a read-only job with no secrets |
 
-**Not tested:** `up.sh` refusing a cluster that already exists, and the digest check failing on a wrong image (both simple comparisons).
+**Not tested in Phase 2:** `up.sh` refusing a cluster that already exists, and the digest check failing on a wrong image. Both tested in Phase 4 (4-E, [p4-05](evidence/p4-05-open-phase2-tests.txt)).
 
 ### Phase 3: container and image CI
 
@@ -208,9 +208,60 @@ flowchart TB
 **Known limits:**
 - The vulnerability database changes daily, so an image that passed may fail later with no code change. That is the intended behaviour: a new fixable CVE should block.
 - cosign itself is checked by SHA-256 only: nothing trusted is available yet to verify its signature.
-- The repository's role on both packages is **Admin**, set automatically when the workflow created them ([p3-06b](evidence/p3-06b-packages-public.png)); the workflow only needs write. Possible tightening: set the role to Write in the package settings.
+- The repository's role on both packages was **Admin**, set automatically when the workflow created them ([p3-06b](evidence/p3-06b-packages-public.png)); the workflow only needs write. Lowered to Write in Phase 4 ([p4-09](evidence/p4-09-package-role-write.png)).
 - The images are not signed yet (cosign signing of our own images is a stretch item, Phase 7); the digest recorded by the publish run is what ties a deploy to the scanned build.
-- The required `checkov` job scans Terraform and workflows only. The Dockerfiles pass Checkov's Dockerfile checks locally (32 passed, 4 skipped with reasons: `FROM ${BASE}` cannot be resolved, and Kubernetes ignores `HEALTHCHECK`), but CI does not run them.
+- The required `checkov` job scanned Terraform and workflows only. The Dockerfiles pass Checkov's Dockerfile checks (32 passed, 4 skipped with reasons: `FROM ${BASE}` cannot be resolved, and Kubernetes ignores `HEALTHCHECK`); added to the required job in Phase 4.
+
+### Phase 4: Helm chart and team guardrails
+
+**Goal:** the app is installed by a Helm chart that only accepts an image digest and meets Pod Security `restricted`; each team namespace has a quota, default and maximum container limits, deny-by-default network rules and Pod Security `restricted`; and a test proves on a real cluster, in CI, that each guardrail stops what it should.
+
+| Part | What was done | Result |
+| --- | --- | --- |
+| 4-A | Design P4-1 to P4-9: chart `charts/web`; plain YAML per team namespace; default-deny in and out with named exceptions; quota and limit numbers from measurement; a guardrails test that checks the normal case first; a timed manual install as the "before" for GitOps; a CI job running a real kind cluster; Phase 3 fixes (package role, Dockerfile scan); the two open Phase 2 tests | Agreed; earlier decisions re-checked (B-6, ADR-004, ADR-005 digest only, B-7 hold). Rejected: image tags, Kustomize, ingress-only deny, guessed numbers, schema-only CI |
+| 4-B | Facts checked in official documentation (2026-12-21), then resource use measured on the cluster | Helm 4 supports chart `apiVersion: v2` unchanged (v3 charts are experimental); Pod Security labels pinned to `v1.36` for predictable behaviour; a quota on limits rejects any container without limits unless a LimitRange fills in defaults, and two LimitRanges make the default unpredictable; GitHub's `ubuntu-latest` runner has 4 vCPU and 16 GB. Measured: app 15.5 MB idle, 16 MB and about 0.6 of a core per copy under 661 requests/s; leaker 8.8 MB at start. **Every node reports the whole laptop (16 CPU, 15.5 GiB) as allocatable**, so the scheduler sees three times the real memory: the quota is the real limit ([p4-01](evidence/p4-01-resource-measurements.txt)) |
+| 4-C | [`charts/web`](charts/web/): Deployment (2 copies, image `repository@digest` only, pod and container settings for `restricted`, `runAsUser` 65534 stated in the pod spec, no service-account token, pod name as `APP_SERVER_NAME`, `/health` probes, requests 50m/32Mi, limits 500m/64Mi, rolling update that adds a copy before removing one, copies spread over nodes), internal Service, autoscaler template off until metrics-server exists. [`values.schema.json`](charts/web/values.schema.json) also requires `runAsNonRoot: true`, a read-only root file system, no privilege escalation, a `sha256:` digest and at most 4 copies | 7 tests: a missing digest, a tag, `runAsNonRoot: false` and 7 copies were all refused; the autoscaler renders only when enabled. **Finding: `helm lint --strict` passes when the required digest is missing** (it only logs a warning); `helm template` fails with "image.digest is required" ([p4-10](evidence/p4-10-chart-checkov-ci-simulation.txt)) |
+| 4-D | [`platform/teams/`](platform/teams/): one file per namespace (`team-web`, `team-batch`, `load-test`): Pod Security `restricted` in enforce, warn and audit modes pinned to `v1.36`; one LimitRange (default 50m/32Mi request, 200m/64Mi limit, maximum 1 CPU/256Mi); a ResourceQuota (numbers below) that also allows no LoadBalancer or NodePort Services; `default-deny-all` (in and out); DNS out to the cluster DNS pods only; `team-web` accepts port 8080 from `load-test` only, and `load-test` may send only there | 17 objects, all created on the first apply |
+| 4-E | Platform applied and the chart installed by hand, timed; [`tests/guardrails-test.sh`](tests/guardrails-test.sh) written (16 checks, below; the clients are the app image itself); every check made to fail on purpose; the two open Phase 2 tests | Manual `helm install --wait`: **11.2 s**, both copies Ready on different nodes, no Pod Security warnings; the kubelet's health checks are not blocked by default-deny on kindnet ([p4-02](evidence/p4-02-platform-and-manual-install.txt)). Guardrails test, first version: 15 of 15 twice in a row, once the quota check was fixed (problems below) ([p4-03](evidence/p4-03-guardrails-test.txt)). Failure tests found **two gaps in the test** (fixed, below; check N7 added); then each removed guardrail turned the test red at its matching checks, and 16 of 16 passed again once restored ([p4-04](evidence/p4-04-guardrails-failure-tests.txt)). `up.sh` refuses an existing cluster and leaves it untouched; an unpinned node image is refused by the digest check; a wrong but well-formed app digest makes `helm install --wait` fail with `ErrImagePull` ([p4-05](evidence/p4-05-open-phase2-tests.txt)) |
+| 4-F | New CI job `lab3-cluster`: installs kind, kubectl and Helm with the same checked script; chart lint; `helm template` **must fail** without a digest and with a tag; Checkov's Kubernetes checks on the rendered chart and platform; then `up.sh`, platform, timed `helm install`, guardrails test, diagnostics on failure, `down.sh` always. The cluster exists only inside the runner and gets no credentials; CI still never touches the laptop cluster (Phase 1 design decision). The required `checkov` job now also scans Dockerfiles | Local run of every job step: passed in 171 s. Checkov: Kubernetes 90 passed, 0 failed; Dockerfiles 32 passed, 4 skipped with reasons; Terraform and workflows 0 failed ([p4-10](evidence/p4-10-chart-checkov-ci-simulation.txt)) |
+| 4-G | PR #43 with a failure test; required check; package role | 12 of 12 checks green; `lab3-cluster` **152 s** on the runner (Ubuntu 26.04.1, read from the job log) ([p4-06](evidence/p4-06-pr43-checks-green.png)). Failure test: a commit deleting `allow-web-from-load-test` turned `lab3-cluster` red at the guardrails step with exactly the two N3 failures, 14 checks still passing, clean-up still run, the other 11 checks green ([p4-07](evidence/p4-07-lab3-cluster-red.png)); reverted, green. `lab3-cluster` required before merging: 11 checks ([p4-08](evidence/p4-08-required-checks.png), [p4-08b](evidence/p4-08b-required-checks-api.txt)). The repository's role on both packages lowered from Admin to Write ([p4-09](evidence/p4-09-package-role-write.png)) |
+
+**Guardrails test** ([`tests/guardrails-test.sh`](tests/guardrails-test.sh)): admission A1 a root pod is rejected in each of the 3 namespaces; A2 a container with no resources gets the LimitRange defaults; A3 a 512Mi container is rejected; A4 asking for 7 web copies gives 6 pods and the Deployment reports `exceeded quota`; A5 a NodePort Service is refused. Network, normal case first: N1 a namespace with no policies reaches the internet and resolves the web Service; N2 DNS works from `load-test`; N3 `load-test` reaches the web Service and more than one pod answers; N4 `team-batch` → web blocked; N5 no-policy namespace → web blocked (web's incoming rule on its own); N6 web → internet blocked; N7 no-policy namespace → `team-batch` pod blocked. "Blocked" means 3 failed connections in a row (timeout or refused; every block here was a timeout).
+
+**Quotas (sized from the 4-B measurements):**
+
+| Namespace | Pods | Requests CPU / memory | Limits CPU / memory | Sized for |
+| --- | --- | --- | --- | --- |
+| `team-web` | 6 | 500m / 256Mi | 3 / 512Mi | 4 copies (future autoscaler maximum), +1 during a rolling update, +1 spare |
+| `team-batch` | 3 | 300m / 192Mi | 1 / 256Mi | the leaker job and retries |
+| `load-test` | 2 | 200m / 128Mi | 2 / 256Mi | one load-generator pod at 1 core |
+
+**Measurements (lab measurements, 2026-12-21/22):**
+
+| Measurement | Result |
+| --- | --- |
+| App memory, idle / under load | 15.5 MB / 16 MB (limit 64Mi) |
+| App CPU under load (661 requests/s from one load pod, 0 errors) | 0.55–0.61 of a core per copy (limit 0.5: slowed, not killed, under heavy load; the answer is more copies) |
+| Manual `helm install --wait` (images cached) | 11.2 s on the laptop, 9–13 s in CI and the local simulation |
+| Guardrails test (passing runs) | 58–71 s on the laptop, 62 s in CI |
+| `lab3-cluster` job | 148–152 s in CI (estimate before measuring: 4–7 minutes); 171 s simulated on the laptop |
+
+**Problems found and fixed:**
+
+| Problem | Cause | Fix |
+| --- | --- | --- |
+| A chart with no digest passed `helm lint --strict` | Helm's lint treats a missing `required` value as a warning | The CI job also runs `helm template` without a digest and with a tag, and fails unless both are refused |
+| The quota check passed, then failed on an immediate re-run | Kubernetes merges similar events after 10 into one "(combined from similar events)" event (seen in the raw events), and on the next re-run no new event appeared at all (I believe the event recorder's rate limit; not checked in the documentation) | The test reads the Deployment's `ReplicaFailure` condition instead: set while the quota blocks a pod, removed once healthy, checked absent before scaling. Re-runs green |
+| Deleting `team-batch`'s `default-deny-all` left the test green | The DNS rule is itself an outgoing rule, so outgoing traffic stayed denied (correctly); what opened was **incoming** traffic, and no check covered it | New check N7; the test clients now run the app so they listen on 8080 (a pod with nothing listening refuses a connection even with no policy) |
+| Deleting `team-batch`'s LimitRange crashed the test instead of reporting | Without defaults the quota rejects the pod ("must specify limits.cpu"), and the script stopped on the error | A2 reports the rejection as a failed check; the run ends red with the reason |
+
+**Known limits:**
+- `up.sh` checks the node image digest **after** creating the cluster, so a failed check leaves a cluster behind (`down.sh` removes it in 2 s).
+- `lab3-cluster` installs the last **published** app image (by digest); each pull request's own image is tested by `lab3-image`. A new app version is tested with the chart once a deploy PR changes the digest.
+- "Blocked" accepts a refused connection as well as a timeout; on kindnet every block was a timeout.
+- With 6 copies the web namespace reaches the pod limit and the CPU-limit total at the same time (6 × 500m = 3), so a change to the chart's CPU limit changes which limit blocks first.
+- The autoscaler is off until metrics-server is installed in a later phase; quotas and limits are sized for this laptop, not for production.
+- The package role Write is not yet proven by a publish: re-running the last publish would rebuild the images and move the `6ff250b` tag to new digests, so the proof comes with the next real publish (a lasting `denied` would fail it loudly).
 
 ## 7. Testing and validation
 
@@ -228,8 +279,13 @@ flowchart TB
 | Pod Security `restricted`: root pod rejected, app admitted without warnings, leaker `OOMKilled`; root image stopped by the kubelet | 3 | Passed; failure test as expected | [p3-03](evidence/p3-03-restricted-run.txt) |
 | Publish from `main` only: images rebuilt, re-checked, pushed; push retried on a first-push refusal | 3 | First run failed (first push refused), fixed, then green in 39 s | [p3-06](evidence/p3-06-first-publish-summary.png), [p3-06a](evidence/p3-06a-publish-retry-log.png) |
 | Published images pulled anonymously by digest and run under `restricted` on a fresh cluster; image run = published digest | 3 | Passed (all checks, 27 s including the pulls) | [p3-07](evidence/p3-07-published-images-restricted-run.txt) |
+| Chart refuses a missing digest, a tag, `runAsNonRoot: false` and more than 4 copies; renders the autoscaler only when enabled | 4 | All refused as expected by `helm template`; `helm lint` alone did not refuse a missing digest (finding). Digest and tag cases run in every `lab3-cluster` run | [p4-10](evidence/p4-10-chart-checkov-ci-simulation.txt), [p4-06](evidence/p4-06-pr43-checks-green.png) |
+| Team guardrails on a real cluster: 7 admission and 9 network checks (normal case first) | 4 | First version 15 of 15 twice in a row; final version 16 of 16 locally (2 runs) and on PR #43 | [p4-03](evidence/p4-03-guardrails-test.txt), [p4-04](evidence/p4-04-guardrails-failure-tests.txt), [p4-06](evidence/p4-06-pr43-checks-green.png) |
+| Each guardrail removed in turn turns the test red at its matching checks (allow rule, deny-all, LimitRange); in CI too | 4 | Passed after two gaps in the test were fixed | [p4-04](evidence/p4-04-guardrails-failure-tests.txt), [p4-07](evidence/p4-07-lab3-cluster-red.png) |
+| `up.sh` refuses an existing cluster; unpinned node image refused; wrong app digest fails the install | 4 | Passed (3 of 3) | [p4-05](evidence/p4-05-open-phase2-tests.txt) |
+| Checkov: Kubernetes checks on the rendered chart and platform; Dockerfiles in the required job | 4 | 90 passed, 0 failed; Dockerfiles 32 passed, 4 skipped with reasons | [p4-10](evidence/p4-10-chart-checkov-ci-simulation.txt) |
 
-*Planned:* Helm lint and manifest validation; Kyverno policy tests with good and bad manifests (100% of bad ones rejected); an RBAC `kubectl auth can-i` matrix; a k6 load test (2 pods to the autoscaler maximum and back); a full rebuild of the cluster from Git, timed.
+*Planned:* Kyverno policy tests with good and bad manifests (100% of bad ones rejected); an RBAC `kubectl auth can-i` matrix; a k6 load test (2 pods to the autoscaler maximum and back); a full rebuild of the cluster from Git, timed.
 
 ## 8. Failure and recovery
 
@@ -239,7 +295,9 @@ flowchart TB
 
 **Built in Phase 3:** images from a distroless base (no shell, no package manager), running as uid 65534 with root-owned, read-only files; pods with `runAsNonRoot`, no privilege escalation, all Linux capabilities dropped, the default seccomp profile and a read-only root file system; the app does not call the metadata service when it runs in a pod; images scanned on every pull request and again before publishing; publishing only from `main`, with the workflow's own short-lived token and only `packages: write`; scanner and its verifier pinned and signature-checked.
 
-*Planned:* default-deny network traffic; scanned images from one registry only; tools and CI actions pinned and verified; no secrets in Git; Argo CD reached only by port-forward; no cluster credentials in GitHub (Argo CD pulls). Known lab-only exception: metrics-server runs with `--kubelet-insecure-tls` on kind.
+**Built in Phase 4:** a chart that installs only by digest and refuses unsafe values; team namespaces that reject anything below Pod Security `restricted` (pinned to v1.36); deny-by-default traffic in and out, with DNS only to the cluster DNS and one named app flow; per-team quotas and default and maximum container limits; no team can expose a Service outside the cluster (no LoadBalancer or NodePort); all of it tested on a throw-away cluster on every pull request; the repository's role on the image packages lowered to Write.
+
+*Planned:* scanned images from one registry only; tools and CI actions pinned and verified; no secrets in Git; Argo CD reached only by port-forward; no cluster credentials in GitHub (Argo CD pulls). Known lab-only exception: metrics-server runs with `--kubelet-insecure-tls` on kind.
 
 ## 10. Controls and compliance
 
@@ -251,9 +309,14 @@ Rows in the portfolio [control matrix](../../docs/compliance/control-matrix.md#l
 | 3.02 | Tools are installed only after checksum and, where published, signature checks | SI-7(15); CM-14 | 2, 3 | [p2-01](evidence/p2-01-tool-install.txt), [p3-01](evidence/p3-01-tools-cosign-trivy.txt) |
 | 3.03 | Containers run with least functionality and least privilege | CM-7; AC-6 | 3 | [p3-02](evidence/p3-02-base-image-comparison.txt), [p3-03](evidence/p3-03-restricted-run.txt) |
 | 3.04 | Images are built and tested by CI on every pull request, and the test is shown to fail | SA-11 | 3 | [p3-04](evidence/p3-04-ci-local-simulation.txt), [p3-05](evidence/p3-05-lab3-image-red.png) |
-| 3.05 | Only reviewed code on `main` can publish images, with a short-lived token limited to packages; what runs is pinned to the published digest | CM-5; AC-6 | 3 | [p3-06](evidence/p3-06-first-publish-summary.png), [p3-07](evidence/p3-07-published-images-restricted-run.txt), [p3-08b](evidence/p3-08b-required-checks-api.txt) |
+| 3.05 | Only reviewed code on `main` can publish images, with a short-lived token limited to packages; what runs is pinned to the published digest | CM-5; AC-6 | 3, 4 | [p3-06](evidence/p3-06-first-publish-summary.png), [p3-07](evidence/p3-07-published-images-restricted-run.txt), [p3-08b](evidence/p3-08b-required-checks-api.txt), [p4-09](evidence/p4-09-package-role-write.png) |
+| 3.06 | Team namespaces deny all traffic in and out by default; only DNS and named flows are allowed | SC-7; SC-7(5) | 4 | [p4-03](evidence/p4-03-guardrails-test.txt), [p4-04](evidence/p4-04-guardrails-failure-tests.txt) |
+| 3.07 | One team cannot take the cluster's CPU, memory or pod capacity from another | SC-6 | 4 | [p4-01](evidence/p4-01-resource-measurements.txt), [p4-03](evidence/p4-03-guardrails-test.txt) |
+| 3.08 | Secure pod settings are enforced at admission and by the chart, pinned to a version | CM-6 | 4 | [p4-02](evidence/p4-02-platform-and-manual-install.txt), [p4-03](evidence/p4-03-guardrails-test.txt), [p4-10](evidence/p4-10-chart-checkov-ci-simulation.txt) |
+| 3.09 | Teams cannot expose Services outside the cluster | CM-7 | 4 | [p4-03](evidence/p4-03-guardrails-test.txt) |
+| 3.10 | Guardrails are tested on a real cluster on every pull request, and the test is shown to fail | SA-11 | 4 | [p4-06](evidence/p4-06-pr43-checks-green.png), [p4-07](evidence/p4-07-lab3-cluster-red.png) |
 
-*Planned for later phases:* CM-6, SC-7, SC-6, CP-10; CIS Kubernetes Benchmark (version pinned when used) and NIST SP 800-190 (Application Container Security Guide). Implements controls aligned to these frameworks; not a compliance claim.
+*Planned for later phases:* CP-10; CIS Kubernetes Benchmark (version pinned when used) and NIST SP 800-190 (Application Container Security Guide). Implements controls aligned to these frameworks; not a compliance claim.
 
 ## 11. Cost by design
 
@@ -264,7 +327,7 @@ Rows in the portfolio [control matrix](../../docs/compliance/control-matrix.md#l
 
 ## 12. Cleanup
 
-Every session ends with [`cluster/down.sh`](cluster/down.sh): it deletes the cluster and fails unless no kind containers and no `kind-lab3` kubectl context are left (verified in every Phase 2 session, [p2-05](evidence/p2-05-cluster-down.txt)). The node image stays in Docker's local cache (about 1 GB) so the next `up` takes about 40 s. GitHub Container Registry keeps the published images (public packages are free); nothing to delete per session.
+The `lab3-cluster` CI job builds its cluster inside the GitHub runner and runs `down.sh` even when a step fails; the runner is discarded after the job. Every laptop session ends with [`cluster/down.sh`](cluster/down.sh): it deletes the cluster and fails unless no kind containers and no `kind-lab3` kubectl context are left (verified in every Phase 2 session, [p2-05](evidence/p2-05-cluster-down.txt)). The node image stays in Docker's local cache (about 1 GB) so the next `up` takes about 40 s. GitHub Container Registry keeps the published images (public packages are free); nothing to delete per session.
 
 ## 13. Results: before and after
 
@@ -276,7 +339,11 @@ Every session ends with [`cluster/down.sh`](cluster/down.sh): it deletes the clu
 - **Simulate what you cannot run yet.** A throwaway local registry found a real bug in the publish step before the first publish; it could not have found the GHCR first-push refusal, which only the real registry showed.
 - **Read state from the API, not from a form.** A check shown in the ruleset page was not in force until saved.
 - **A blocking control needs two layers when one cannot see everything.** Pod Security reads the pod spec; only the kubelet sees the image's user (Phase 3 failure test).
+- **A test is only proven once it has failed for the right reason.** Deleting each guardrail in turn found two gaps in the Phase 4 test: a missing incoming rule went unnoticed, and a missing LimitRange crashed the script instead of reporting.
+- **Test an object's status, not its events.** Events are merged, rate-limited and expire after an hour; the Deployment's own condition is reliable on every run.
+- **A linter is not a test.** `helm lint` passed a chart that could not be installed; the CI job now proves the guard by making it fail.
+- **Measure before sizing.** Every node reported the whole laptop as free, so without a quota the scheduler would hand out three times the real memory.
 
 ## 15. Next
 
-Phase 4: a Helm chart for the app (by image digest) and team guardrails: namespaces with quotas, default limits, default-deny network rules and Pod Security `restricted`.
+Phase 5: Argo CD installs the platform and the chart from Git (the 11.2 s manual install and its hand-typed digest become the "before"), and Kyverno policies (explicit limits, no `:latest`, this repository's registry only) are tested in CI with good and bad manifests.
