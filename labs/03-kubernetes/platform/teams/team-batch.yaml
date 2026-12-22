@@ -1,0 +1,80 @@
+# Lab 3 Phase 4 (P4-2, P4-3): team-batch runs jobs (the leaker). Accepts no
+# connections; outbound: DNS only.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-batch
+  labels:
+    lab3/team: "batch"
+    # Pod Security admission (P4-2): reject, warn and audit anything below
+    # "restricted", pinned to the cluster's minor version so an upgrade cannot
+    # silently change the rules (4B-1).
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: v1.36
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: v1.36
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: v1.36
+---
+# Defaults and ceilings for each container (one LimitRange per namespace: with two,
+# which default applies is not deterministic, 4B-1). Defaults are what a container
+# gets if it sets nothing, so the quota below never rejects a pod just for that.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: container-limits
+  namespace: team-batch
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {cpu: 50m, memory: 32Mi}
+      default: {cpu: 200m, memory: 64Mi}
+      max: {cpu: "1", memory: 256Mi}
+---
+# Namespace totals (P4-4, sized from the 4B-2 measurements, evidence p4-01).
+# Every node reports the whole laptop as allocatable, so this quota is the real
+# limit on what one team can take (SC-6). No LoadBalancer or NodePort Services:
+# nothing in a team namespace is exposed outside the cluster.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: team-quota
+  namespace: team-batch
+spec:
+  hard:
+    pods: "3"
+    requests.cpu: 300m
+    requests.memory: 192Mi
+    limits.cpu: "1"
+    limits.memory: 256Mi
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+---
+# Baseline (P4-3): nothing in or out unless another policy allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: team-batch
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Name lookups only, and only to the cluster DNS pods (not to any server on port 53).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: team-batch
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}

@@ -1,0 +1,130 @@
+# Lab 3 Phase 4, part 4E-3: failure tests for tests/guardrails-test.sh (lab, laptop kind cluster, 2026-12-22)
+# Each test deletes ONE guardrail, runs the test (expect red on the matching check), then restores it with kubectl apply -f platform/teams/<file>.
+# Round 1 used the 15-check version; F2 stayed GREEN (gap) and F3 crashed the script -> script fixed (N7 added, A2 reports instead of crashing) -> round 2.
+
+## F1
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-w7kv8" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.30.137
+PASS  N2 load-test DNS lookup: OK 10.96.30.137
+FAIL  N3 load-test -> web (20 requests): expected allow, last result 'TIMEOUT'
+FAIL  N3 only 0 web pod answered
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+
+2 check(s) FAILED
+
+## F2
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-6s9dn" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.30.137
+PASS  N2 load-test DNS lookup: OK 10.96.30.137
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-dpqp8 web-7c56864677-vq845
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed
+
+## F3
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+Error from server (Forbidden): error when creating "STDIN": pods "no-resources" is forbidden: failed quota: team-quota: must specify limits.cpu for: c; limits.memory for: c; requests.cpu for: c; requests.memory for: c
+
+## G1
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-22ggx" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.30.137
+PASS  N2 load-test DNS lookup: OK 10.96.30.137
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-dpqp8 web-7c56864677-vq845
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+PASS  N7 no-policy namespace -> team-batch pod 10.244.1.18:8080 (team-batch ingress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed
+
+## F2b
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-ttnzs" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.30.137
+PASS  N2 load-test DNS lookup: OK 10.96.30.137
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-dpqp8 web-7c56864677-vq845
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+FAIL  N7 no-policy namespace -> team-batch pod 10.244.1.22:8080 (team-batch ingress): expected block, last result 'OK'
+
+1 check(s) FAILED
+
+## F3b
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+FAIL  A2 team-batch: pod with no resources was rejected: failed quota: team-quota: must specify limits.cpu for: c; limits.memory for: c; requests.cpu for: c; requests.memory for: c
+FAIL  A3 team-batch: rejected for another reason: Error from server (Forbidden): error when creating "STDIN": pods "too-big" is forbidden: exceeded quota: team-quota, requested: limits.memory=512Mi,requests.memory=512Mi, used: limits.memory=0,requests.memory=0, limited: limits.memory=256Mi,requests.memory=192Mi
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-672nz" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+Error from server (Forbidden): error when creating "STDIN": pods "client" is forbidden: failed quota: team-quota: must specify limits.cpu for: client; limits.memory for: client; requests.cpu for: client; requests.memory for: client
+
+## G2
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-7qqmx" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.30.137
+PASS  N2 load-test DNS lookup: OK 10.96.30.137
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-dpqp8 web-7c56864677-vq845
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+PASS  N7 no-policy namespace -> team-batch pod 10.244.1.29:8080 (team-batch ingress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed

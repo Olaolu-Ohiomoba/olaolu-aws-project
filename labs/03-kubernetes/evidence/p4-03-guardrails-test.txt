@@ -1,0 +1,89 @@
+# Lab 3 Phase 4, part 4E-2: tests/guardrails-test.sh (lab measurement, laptop kind cluster, 2026-12-21)
+# Run 1 passed; runs 2-3 FAILED at A4 (quota events merged/dropped by Kubernetes); fix = Deployment ReplicaFailure condition; runs 5-6 back to back passed.
+
+## Run 1 (first version)
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; event: Error creating: pods "web-7c56864677-qzzlh" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.187.44
+PASS  N2 load-test DNS lookup: OK 10.96.187.44
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-2h8qg web-7c56864677-g45fh
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed
+
+## Run 2 (first version, straight after run 1)
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+FAIL  A4 team-web: 6 pods, quota event ''
+PASS  A5 team-web: NodePort Service refused by quota
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.187.44
+PASS  N2 load-test DNS lookup: OK 10.96.187.44
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-2h8qg web-7c56864677-g45fh
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+1 check(s) FAILED
+
+## Raw quota events after run 2 (count | message, cut): 9 single events + 1 "(combined from similar events)" with count 16
+
+## Run 3 (counts of events summed): A4 FAILED again, no new count (event spam filter)
+FAIL  A4 team-web: 6 pods, quota event ''
+1 check(s) FAILED
+
+## Run 5 (final version: Deployment ReplicaFailure condition)
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-4b4hn" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.187.44
+PASS  N2 load-test DNS lookup: OK 10.96.187.44
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-2h8qg web-7c56864677-g45fh
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed
+
+## Run 6 (final version, back to back)
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-gdsxr" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.187.44
+PASS  N2 load-test DNS lookup: OK 10.96.187.44
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-2h8qg web-7c56864677-g45fh
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed

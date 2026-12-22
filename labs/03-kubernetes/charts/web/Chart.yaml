@@ -1,0 +1,7 @@
+# Lab 3 Phase 4 (P4-1): Helm chart for the Lab 2 web app built in Phase 3.
+# Chart API v2: Helm 4 supports it unchanged; chart API v3 is still experimental (4B-1).
+apiVersion: v2
+name: web
+description: Lab 3 web app (Lab 2 app.py in a distroless image), hardened for Pod Security "restricted"
+type: application
+version: 0.1.0

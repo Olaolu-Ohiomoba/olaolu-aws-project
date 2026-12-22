@@ -1,0 +1,50 @@
+# Values for the Lab 3 web chart. Numbers come from the 4B-2 measurements
+# (evidence p4-01): app idle 15.5 MB, under load 16 MB and ~0.6 core per copy.
+
+image:
+  repository: ghcr.io/olaolu-ohiomoba/lab3-app
+  # REQUIRED, no default: the image is always deployed by digest (ADR-005), never
+  # by tag. A deploy is a pull request that changes this value.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+# Ignored when autoscaling.enabled is true (the HPA owns the count then).
+replicaCount: 2
+
+# Optional text shown on the page as "Version"; the page always shows the pod name.
+appVersion: ""
+
+containerPort: 8080
+
+service:
+  port: 80
+
+resources:
+  requests: {cpu: 50m, memory: 32Mi}
+  # CPU limit below the ~0.6 core measured under load on purpose: under heavy load
+  # the answer is more copies (scale out), not a bigger copy.
+  limits: {cpu: 500m, memory: 64Mi}
+
+# Pod Security "restricted" settings. runAsUser/runAsGroup repeat the image's own
+# numeric USER 65534 so the pod spec states it (the kubelet still checks the image).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  runAsGroup: 65534
+  seccompProfile: {type: RuntimeDefault}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: [ALL]}
+
+probes:
+  readiness: {path: /health, periodSeconds: 5, failureThreshold: 2}
+  liveness: {path: /health, periodSeconds: 10, failureThreshold: 3}
+
+# OFF until metrics-server is installed (a later phase): without metrics the HPA
+# cannot read CPU and does nothing. maxReplicas 4 fits the team-web quota (6 pods).
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 70
