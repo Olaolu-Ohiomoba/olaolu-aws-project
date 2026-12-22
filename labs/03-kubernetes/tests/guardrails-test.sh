@@ -108,8 +108,19 @@ except Exception as e:
     print("TIMEOUT" if isinstance(reason, (socket.timeout, TimeoutError)) else f"OTHER {type(e).__name__}")
     sys.exit(1)
 PY
+# If kubectl exec itself fails, say so (EXECFAIL + reason): such a result is never
+# counted as "blocked" and never hides as an empty string (found on PR #43: N6 got '').
 probe() { # namespace pod mode target
-  k -n "$1" exec "$2" -- python3 -I -c "${probe_py}" "$3" "$4" 2>/dev/null
+  local out err
+  err=$(mktemp)
+  if out=$(k -n "$1" exec "$2" -- python3 -I -c "${probe_py}" "$3" "$4" 2>"${err}"); then
+    echo "${out}"
+  elif [[ -n "${out}" ]]; then
+    echo "${out}"            # the probe ran and reported TIMEOUT, REFUSED, ...
+  else
+    echo "EXECFAIL $(tail -1 "${err}")"
+  fi
+  rm -f "${err}"
 }
 
 # Policies can take a moment to apply. "allow" passes on the first success within
@@ -230,6 +241,12 @@ else
 fi
 k -n team-web scale deploy/web --replicas=2 >/dev/null
 k -n team-web rollout status deploy/web --timeout=120s >/dev/null
+# "rolled out" is reported while the 4 removed pods are still listed as Terminating;
+# wait until only 2 remain, so no later step picks a pod that is about to disappear.
+for _ in $(seq 1 60); do
+  (( $(k -n team-web get pods -l app.kubernetes.io/name=web --no-headers | wc -l) == 2 )) && break
+  sleep 1
+done
 
 if out=$(k -n team-web create service nodeport guardrails-np --tcp=80:8080 2>&1); then
   k -n team-web delete service guardrails-np >/dev/null 2>&1 || true
@@ -252,7 +269,12 @@ for ns in "${probe_ns}" load-test team-batch; do client "${ns}"; done
 for ns in "${probe_ns}" load-test team-batch; do
   k -n "${ns}" wait --for=condition=Ready pod/client --timeout=90s >/dev/null || die "client pod in ${ns} not Ready"
 done
-web_pod=$(k -n team-web get pods -l app.kubernetes.io/name=web -o jsonpath='{.items[0].metadata.name}')
+# A web pod that is Ready and not being deleted (pods are listed by name, so the first
+# one can be a Terminating pod; that made N6 fail on PR #43).
+web_pod=$(k -n team-web get pods -l app.kubernetes.io/name=web \
+  -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.deletionTimestamp} {.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' \
+  | awk 'NF == 2 && $2 == "True" {print $1; exit}')
+[[ -n "${web_pod}" ]] || die "no Ready web pod found for N6"
 
 expect allow "${probe_ns}" client tcp "${internet}" "N1 baseline: no-policy namespace -> internet ${internet}"
 expect allow "${probe_ns}" client dns "${web_host}" "N1 baseline: no-policy namespace resolves ${web_host}"

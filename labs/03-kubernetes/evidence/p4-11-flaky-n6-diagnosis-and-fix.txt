@@ -1,0 +1,87 @@
+# Lab 3 Phase 4: lab3-cluster failed on PR #43's docs-only commit 7fee83e (2026-12-22); diagnosis and fix (lab, laptop kind cluster)
+
+## What CI showed (job log, step "Guardrails test"; read by the owner from the job page)
+15 PASS; FAIL  N6 web pod -> internet (team-web egress): expected block, last result ''
+An empty result = kubectl exec itself failed (its errors were hidden by 2>/dev/null); N4, N5, N7 proved the policies were in force.
+
+## Reproduction on the laptop: scale web to 6, back to 2, list pods right after "rollout status" succeeds
+deployment "web" successfully rolled out
+t+0s pods listed: jmrzs(Terminating) ps47k(Running) v7jmf(Terminating) vs8v6(Terminating) xd7jd(Terminating) xfsgk(Running)
+t+5s pods listed: ps47k(Running) xfsgk(Running)
+-> "rolled out" is reported while removed pods are still listed (by name order). The test took the FIRST listed web pod for N6;
+   if that was a Terminating pod, it disappeared and every exec for 30 s failed. Timing-dependent: passed in 6 earlier runs.
+   (My first guess that terminating pods linger the full 30 s grace period was wrong: gone within 5 s here.)
+
+## Fix in tests/guardrails-test.sh
+1. after scaling back, wait until exactly 2 web pods exist
+2. N6 uses a web pod that is Ready and has no deletionTimestamp
+3. probe() reports "EXECFAIL <reason>" when kubectl exec fails; never counted as blocked, never an empty string
+
+## Proof that a vanished pod now fails loudly (script's own probe() and expect())
+EXECFAIL Error from server (NotFound): pods "web-gone-12345" not found
+FAIL  N6 against a vanished pod (must FAIL, not pass, and say why): expected block, last result 'EXECFAIL Error from server (NotFound): pods "web-gone-12345" not found'
+
+## Fixed test, 3 runs back to back (shellcheck 0.12.0 clean)
+### run 1
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-tqb5p" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.252.199
+PASS  N2 load-test DNS lookup: OK 10.96.252.199
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-ps47k web-7c56864677-xfsgk
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+PASS  N7 no-policy namespace -> team-batch pod 10.244.1.8:8080 (team-batch ingress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed
+### run 2
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-6pfkd" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.252.199
+PASS  N2 load-test DNS lookup: OK 10.96.252.199
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-ps47k web-7c56864677-xfsgk
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+PASS  N7 no-policy namespace -> team-batch pod 10.244.1.12:8080 (team-batch ingress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed
+### run 3
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-fvd57" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.252.199
+PASS  N2 load-test DNS lookup: OK 10.96.252.199
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-ps47k web-7c56864677-xfsgk
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+PASS  N7 no-policy namespace -> team-batch pod 10.244.1.16:8080 (team-batch ingress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed
