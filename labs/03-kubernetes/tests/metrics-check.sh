@@ -16,7 +16,7 @@ until [[ "$(k -n team-web get hpa web -o jsonpath='{.status.currentMetrics[0].re
   (( SECONDS < deadline )) || { echo "FAIL  autoscaler web: no CPU reading after 180 s"; k -n team-web describe hpa web | tail -5; exit 1; }
   sleep 5
 done
-read -r cur min max want < <(k -n team-web get hpa web -o jsonpath='{.status.currentMetrics[0].resource.current.averageUtilization} {.spec.minReplicas} {.spec.maxReplicas} {.spec.metrics[0].resource.target.averageUtilization}')
+read -r cur min max want < <(k -n team-web get hpa web -o jsonpath='{.status.currentMetrics[0].resource.current.averageUtilization} {.spec.minReplicas} {.spec.maxReplicas} {.spec.metrics[0].resource.target.averageUtilization}'; echo)   # echo: read fails without a final newline (found 6D)
 echo "PASS  autoscaler web reads CPU: ${cur}% of request (target ${want}%, ${min}-${max} pods)"
 if [[ "${min}" == 2 && "${max}" == 4 ]]; then echo "PASS  autoscaler bounds 2-4 (quota 6 pods)"; else echo "FAIL  autoscaler bounds ${min}-${max}"; failed=1; fi
 reps="$(k -n team-web get deploy web -o jsonpath='{.status.readyReplicas}')"
