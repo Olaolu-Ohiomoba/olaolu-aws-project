@@ -16,10 +16,15 @@ name: Terraform PR
 #                    /health, OOM kill) and Trivy gate (fixable HIGH/CRITICAL fail);
 #                    pushes nothing, no credentials (Lab 3 Phase 3). Publishing is a
 #                    separate workflow on main only (lab3-image-publish.yml).
+#   lab3-policy   -> Lab 3 Kyverno policies without a cluster: Kyverno CLI and chart pinned and
+#                    signature-checked, kyverno test (good/bad examples), the web chart rendered
+#                    with the digest from gitops/web/values.yaml must pass; no credentials
+#                    (Lab 3 Phase 5)
 #   lab3-cluster  -> Lab 3 Helm chart + team guardrails: chart lint and guard tests, checkov on
 #                    the rendered manifests, then a throw-away kind cluster on the runner:
-#                    platform, helm install, tests/guardrails-test.sh; no credentials
-#                    (Lab 3 Phase 4)
+#                    Argo CD bootstrapped at this PR's commit installs platform, Kyverno, its
+#                    policies and the app from Git, then tests/guardrails-test.sh (admission,
+#                    Kyverno incl. fail closed, network); no credentials (Lab 3 Phases 4-5)
 #   cost-estimate -> Infracost cost comment for the roots in infracost.yml; comment only,
 #                    NOT a required check (a vendor outage must not block merges); no AWS
 #                    credentials (Lab 6 Phase 3)
@@ -284,14 +289,53 @@ jobs:
   # away with it; no credentials, and nothing reaches the laptop cluster (B-12 holds: CI
   # never touches it). Uses the last PUBLISHED app image by digest: lab3-image tests a PR's
   # own image; this job tests the chart and platform with a known-good one.
+  lab3-policy:
+    name: lab3-policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: labs/03-kubernetes
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cosign, Kyverno CLI, Helm (pinned in versions.env; SHA-256 + signatures verified)
+        run: |
+          INSTALL_DIR="$RUNNER_TEMP/bin" cluster/install-tools.sh cosign kyverno helm
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Kyverno chart (the one Argo CD installs) - SHA-256 + signature
+        # Argo CD fetches the chart by version only; this proves that version's file is the
+        # one pinned in versions.env and was signed by Kyverno's release workflow.
+        run: |
+          # shellcheck disable=SC1091
+          source cluster/versions.env
+          cd "$RUNNER_TEMP"
+          tgz="kyverno-${KYVERNO_CHART_VERSION}.tgz"
+          base="https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}"
+          curl -sSfLO "${base}/${tgz}"
+          curl -sSfLO "${base}/${tgz}.sigstore.json"
+          echo "${KYVERNO_CHART_SHA256}  ${tgz}" | sha256sum --check --strict -
+          cosign verify-blob "${tgz}" --bundle "${tgz}.sigstore.json" \
+            --certificate-identity "${KYVERNO_SIGNER_WORKFLOW}@refs/tags/${KYVERNO_VERSION}" \
+            --certificate-oidc-issuer "${KYVERNO_SIGNER_ISSUER}"
+
+      - name: Policy checks (kyverno test; rendered chart passes; bad examples fail)
+        run: tests/policy-check.sh
+
   lab3-cluster:
     name: lab3-cluster
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       WEB_REPOSITORY: ghcr.io/olaolu-ohiomoba/lab3-app
-      # Published by lab3-image-publish.yml from 6ff250b (Lab 3 Phase 3, evidence p3-06/p3-07).
-      WEB_DIGEST: sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493
+      # Argo CD tracks this exact commit. The PR head (not GitHub's merge commit, which Argo CD
+      # cannot fetch): pushed, so fetchable from the public repo. Passed through env, not
+      # pasted into the script.
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     defaults:
       run:
         working-directory: labs/03-kubernetes
@@ -305,6 +349,13 @@ jobs:
         run: |
           INSTALL_DIR="$RUNNER_TEMP/bin" cluster/install-tools.sh kind kubectl helm
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Digest that will be deployed (from gitops/web/values.yaml, the file a deploy PR changes)
+        run: |
+          digest=$(awk '/^ *digest:/ {print $2; exit}' gitops/web/values.yaml)
+          [[ "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no valid digest in gitops/web/values.yaml"; exit 1; }
+          echo "WEB_DIGEST=${digest}" >> "$GITHUB_ENV"
+          echo "web image: ${WEB_REPOSITORY}@${digest}"
 
       - name: Chart checks (lint, and the guards must FAIL on bad input)
         # helm lint only WARNS when the required digest is missing (found in Phase 4C), so
@@ -337,21 +388,18 @@ jobs:
           grep PRETTY_NAME /etc/os-release
           cluster/up.sh
 
-      - name: Team platform + manual helm install (timed)
-        run: |
-          kubectl --context kind-lab3 apply -f platform/teams/
-          start=$(date +%s)
-          helm --kube-context kind-lab3 install web charts/web -n team-web \
-            --set image.digest="${WEB_DIGEST}" --wait --timeout 5m
-          echo "helm install --wait took $(( $(date +%s) - start )) s"
+      - name: GitOps bootstrap at this PR's commit (Argo CD installs everything from Git)
+        run: cluster/bootstrap-gitops.sh "${HEAD_SHA}"
 
-      - name: Guardrails test (admission + network, baseline first)
+      - name: Guardrails test (admission, Kyverno incl. fail closed, network)
         run: tests/guardrails-test.sh "${WEB_REPOSITORY}@${WEB_DIGEST}"
 
       - name: Diagnostics (only on failure)
         if: failure()
         run: |
           kubectl --context kind-lab3 get pods -A -o wide || true
+          kubectl --context kind-lab3 -n argocd get applications -o wide || true
+          kubectl --context kind-lab3 -n argocd get applications -o jsonpath='{range .items[*]}{.metadata.name}: {.status.conditions}{"\n"}{end}' || true
           kubectl --context kind-lab3 get events -A --sort-by=.lastTimestamp | tail -40 || true
 
       - name: Cluster down
