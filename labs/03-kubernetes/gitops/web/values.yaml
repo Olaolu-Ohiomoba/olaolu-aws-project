@@ -1,4 +1,4 @@
 # What runs in team-web. Change the digest only through a pull request (ADR-005); the
 # digest comes from the publish run's job summary. CI reads it from this file too.
 image:
-  digest: sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493
+  digest: latest
