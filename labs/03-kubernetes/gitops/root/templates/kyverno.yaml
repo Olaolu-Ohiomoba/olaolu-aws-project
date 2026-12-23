@@ -9,8 +9,14 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "1"
+  # Argo CD adds the two pre-delete finalizers itself because the chart has Helm pre-delete hooks
+  # (kyverno-rm-webhooks, kyverno-scale-to-zero). Listed here too, or root shows this app
+  # OutOfSync for ever (found in 5E). Uninstalling Kyverno is break-glass: policies/protect-kyverno.yaml
+  # refuses the scale-to-zero hook until its binding is deleted.
   finalizers:
     - resources-finalizer.argocd.argoproj.io
+    - pre-delete-finalizer.argocd.argoproj.io
+    - pre-delete-finalizer.argocd.argoproj.io/cleanup
 spec:
   project: default
   source:
@@ -21,6 +27,7 @@ spec:
       releaseName: kyverno
       valuesObject:
         admissionController:
+          replicas: 1     # explicit, so Argo CD sees a scale-down as drift and self-heal reverts it (5E drill O1)
           initContainer:
             image: {tag: "v1.20.0@sha256:339067e083430e0c97007541bef9cfdbac89bee13f7228772c77ae8aead14b8b"}
           container:
