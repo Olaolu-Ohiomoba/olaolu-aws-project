@@ -31,3 +31,12 @@ Kubernetes runs all mutating admission steps, including LimitRanger, before vali
 1. **Kyverno for everything, including pod security.** Rejected: duplicates a built-in, maintained feature.
 2. **Pod Security Admission only, no Kyverno.** Rejected: cannot require limits, ban `:latest` or restrict registries, and gives no policy-as-code testing.
 3. **Kyverno rejects missing limits in the cluster, no LimitRange.** Rejected: leaves no default if a rule is excluded or Kyverno is down.
+
+## Phase 5 note (2026-12-23)
+
+- **Policy type:** Kyverno 1.20 no longer enforces its legacy `ClusterPolicy` and refuses to create one, so the rules are `ValidatingPolicy` resources (CEL). Same decision, new resource type.
+- **Webhook failure setting:** `failurePolicy: Fail` (fail closed), chosen and tested: with Kyverno hung, a valid team pod is refused after 10 s.
+- **Gap found and closed:** scaled to 0 or deleted, Kyverno removes its own webhook, so `Fail` no longer applies and pods are admitted unchecked (about 38 s even with Argo CD self-heal). A built-in `ValidatingAdmissionPolicy` ([`policies/protect-kyverno.yaml`](../../policies/protect-kyverno.yaml)), which has no webhook, now refuses both. Uninstalling Kyverno is therefore a break-glass step.
+- **Order:** Pod Security admission runs before Kyverno, so a pod that breaks both is refused with the Pod Security message.
+- **"Explicit limits" bites earlier than planned:** Kyverno checks Deployments, Jobs and CronJobs themselves, before the LimitRange fills in their pods, so a Deployment without resources is refused in the cluster too, not only in CI. The LimitRange stays the backstop for bare pods.
+- **Exclusions:** the system namespaces and the Argo CD and Kyverno namespaces are excluded by name, so any new namespace is covered by default; the exclusion is proven on the cluster, because the Kyverno CLI cannot test it.

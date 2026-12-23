@@ -1,0 +1,124 @@
+# Lab 3 Phase 5 (5E): Kyverno outage drills (lab, laptop kind cluster, 2026-12-23)
+# Kyverno v1.20.0 (chart 3.10.0) installed by Argo CD; validating webhook failurePolicy Fail; 1 admission controller replica.
+# Probe = server dry run of a pod that meets Pod Security restricted and all 3 policies (team-batch), and a pod with an
+# outside image in kube-system (excluded).
+
+## Drill O1: admission controller scaled to 0 (a clean shutdown)
+admission controller pods gone after 1 s
+webhook kyverno-resource-validating-webhook-cfg: DELETED by Kyverno on shutdown (only cleanup + ttl webhooks remain)
+team-batch compliant pod                  -> created (expected)
+team-batch pod with image :latest (bad)   -> created   <-- FAIL OPEN: policy not enforced
+after 60+ s: replicas still 0; Argo CD app kyverno "Synced Healthy" (chart sets no replicas field -> no drift seen, no self-heal)
+restore: scale to 1 -> webhook recreated ~4 s after rollout; compliant pod admitted
+Upstream: reported as Kyverno behaviour since 1.9 (kyverno/kyverno issues #6554, #19195); no flag to keep the webhooks found in
+chart 3.10.0 values or the admission controller args.
+
+## Drill O2: Kyverno unreachable (NetworkPolicy deny all ingress in namespace kyverno)
+webhook present
+team-batch compliant pod -> REFUSED after 10 s: 'failed calling webhook "vpol.validate.kyverno.svc-fail": failed to call webhook'
+kube-system pod          -> created (namespace excluded from the webhook)
+NetworkPolicy removed -> compliant pod admitted again
+=> failurePolicy Fail works when Kyverno is down or unreachable; it does NOT cover a clean scale to zero or deletion.
+
+## Fix (Olu: "both", 2026-12-23)
+1. gitops/root/templates/kyverno.yaml: admissionController.replicas: 1 explicit (Argo CD drift on scale-down; proof after push)
+2. policies/protect-kyverno.yaml: built-in ValidatingAdmissionPolicy + binding: refuses scale < 1 and delete of
+   kyverno-admission-controller (break-glass: pause self-heal, delete the binding)
+   Bug found by guardrails K6: first expression '!has(object.spec.replicas) || >= 1' let `kubectl scale --replicas=0`
+   through: a Scale object omits replicas when 0. Fixed: absent = 0 for Scale, 1 for Deployment.
+   Dry runs after fix: scale 0 refused, scale 1/2 allowed, patch Deployment replicas 0 refused, other deployment scale 0 allowed.
+
+## Drill O3 (replaces O2 for the test): Kyverno hung (SIGSTOP on its process on the kind node)
+webhook stays; valid team-batch pod REFUSED after 10 s ('failed calling webhook'); after SIGCONT admitted; restarts 0.
+O2 by NetworkPolicy was not repeatable: in guardrails K7 the pod was admitted for 60 s, twice (I believe the API server
+keeps using an established connection; O2 worked right after a Kyverno restart). Not used.
+
+## guardrails-test.sh with Kyverno checks (A4 now uses its own Deployment; client pods state resources)
+Finding: autogen checks the Deployment itself; a LimitRange fills only pods -> a Deployment without resources is refused
+even in team-web (kept strict: teams state resources; LimitRange = backstop for bare pods).
+Run 1 and 2: exit 0, 24 PASS, 0 FAIL (102 s, 108 s). Run 1 log:
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: web 2 + 5 asked, 6 pods exist; pods "quota-probe-745b95494-lxg8d" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Kyverno
+PASS  K1 team-web image from docker.io: refused (Policy allowed-registry failed)
+PASS  K2 team-web image by tag lab3-app:latest: refused (Policy image-by-digest failed)
+PASS  K3 team-web Deployment by tag: refused (Policy image-by-digest failed)
+PASS  K4 no limits, no LimitRange (guardrails-probe): refused (Policy require-requests-limits failed)
+PASS  K5 kube-system: outside image admitted (namespace excluded)
+PASS  K6 scale Kyverno admission controller: refused (protect-kyverno-admission-controller)
+PASS  K6 delete Kyverno admission controller: refused (protect-kyverno-admission-controller)
+PASS  K7 team-batch valid pod while Kyverno is hung: refused after 11 s (failed calling webhook)
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.70.94
+PASS  N2 load-test DNS lookup: OK 10.96.70.94
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-hpwkj web-7c56864677-zvgqw
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+PASS  N7 no-policy namespace -> team-batch pod 10.244.1.22:8080 (team-batch ingress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed
+
+## Failure tests (auto-sync paused on root + kyverno-policies; each object deleted, test run, restored)
+F1: FAIL  K1 team-web image from docker.io: admitted|
+F2: FAIL  K2 team-web image by tag lab3-app:latest: admitted|FAIL  K3 team-web Deployment by tag: admitted|
+F3: FAIL  K4 no limits, no LimitRange (guardrails-probe): admitted|
+F4: FAIL  K6 scale Kyverno admission controller: allowed|FAIL  K6 delete Kyverno admission controller: allowed|
+Bug found: F1 and F3 first printed FAIL but exited 0 (refused() in a pipeline = subshell, count lost). Fixed with
+process substitution; rerun F1 exit 1, F3 exit 1. Clean run after restore: exit 0, 24 PASS.
+Auto-sync restored: kyverno=Synced/Healthy/true kyverno-policies=Synced/Healthy/true platform=Synced/Healthy/true root=OutOfSync/Healthy/true web=Synced/Healthy/true 
+
+## After push (c6d1626): fresh cluster + bootstrap
+kyverno Synced Healthy
+kyverno-policies Synced Healthy
+platform Synced Healthy
+root Synced Healthy
+web Synced Healthy
+GitOps bootstrap complete: 5 Applications Synced and Healthy in 214 s
+4 min later: all 5 Synced/Healthy incl. root (finalizer fix works); VAP + binding present (tracked by kyverno-policies); replicas 1
+
+## Drill O4: scale to 0 for real, protection binding deleted, Argo CD self-heal on the kyverno app
+t=0.2s   replicas 0, webhook gone, bad pod (:latest) ADMITTED
+t=4.4s   Argo CD self-heal set replicas back to 1 (explicit replicas: 1 makes it drift)
+t=30.4s  new pod ready, webhook still gone, bad pod ADMITTED
+t=37.8s  bad pod refused again; t=38.5s webhook back
+=> self-heal alone leaves ~38 s fail open; the ValidatingAdmissionPolicy (K6) closes it. Binding restored by Argo ~6 s after auto-sync re-enabled.
+
+## Full guardrails run after push
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: web 2 + 5 asked, 6 pods exist; pods "quota-probe-745b95494-pw59j" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Kyverno
+PASS  K1 team-web image from docker.io: refused (Policy allowed-registry failed)
+PASS  K2 team-web image by tag lab3-app:latest: refused (Policy image-by-digest failed)
+PASS  K3 team-web Deployment by tag: refused (Policy image-by-digest failed)
+PASS  K4 no limits, no LimitRange (guardrails-probe): refused (Policy require-requests-limits failed)
+PASS  K5 kube-system: outside image admitted (namespace excluded)
+PASS  K6 scale Kyverno admission controller: refused (protect-kyverno-admission-controller)
+PASS  K6 delete Kyverno admission controller: refused (protect-kyverno-admission-controller)
+PASS  K7 team-batch valid pod while Kyverno is hung: refused after 10 s (failed calling webhook)
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.212.112
+PASS  N2 load-test DNS lookup: OK 10.96.212.112
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-9n4tw web-7c56864677-m9svr
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+PASS  N7 no-policy namespace -> team-batch pod 10.244.1.12:8080 (team-batch ingress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed
