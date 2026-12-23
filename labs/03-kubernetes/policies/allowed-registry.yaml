@@ -1,0 +1,32 @@
+# Images only from this repository's GitHub Container Registry path (ADR-004, Phase 5).
+# Kyverno 1.20 enforces only the policies.kyverno.io types (legacy ClusterPolicy is no longer run).
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: allowed-registry
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail            # Kyverno unreachable -> team pods refused (fail closed, P5-5)
+  autogen:
+    podControllers:
+      controllers: [deployments, jobs, cronjobs]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+    # System namespaces only; every other namespace, including a new one, is covered.
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values: [kube-system, kube-public, kube-node-lease, local-path-storage, argocd, kyverno]
+  variables:
+    - name: allContainers
+      expression: >-
+        object.spec.containers + object.spec.?initContainers.orValue([])
+        + object.spec.?ephemeralContainers.orValue([])
+  validations:
+    - expression: "variables.allContainers.all(c, c.image.startsWith('ghcr.io/olaolu-ohiomoba/'))"
+      message: "Images must come from ghcr.io/olaolu-ohiomoba/ (scanned and published by this repository's CI)."

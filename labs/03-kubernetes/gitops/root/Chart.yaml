@@ -1,0 +1,5 @@
+apiVersion: v2
+name: lab3-root
+description: App of apps for Lab 3. Argo CD renders this chart and creates one Application per component (ADR-002).
+type: application
+version: 0.1.0

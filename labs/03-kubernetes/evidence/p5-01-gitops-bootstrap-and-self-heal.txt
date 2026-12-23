@@ -1,0 +1,57 @@
+# Lab 3 Phase 5 (5C): GitOps bootstrap and self-heal on the laptop kind cluster (lab, 2026-12-22)
+# Branch lab3-phase5-gitops at 0924bc8; Argo CD chart argo-cd 10.20.13 (Argo CD v3.6.7); Kubernetes v1.36.4.
+
+## Pod Security level for the argocd namespace
+Chart workloads (dex and notifications off) applied with --dry-run=server into a namespace labelled
+warn=restricted (v1.36): no warnings for any of the 6 workloads. The real install then ran in a namespace
+ENFORCING restricted: all 5 pods Ready. -> argocd namespace: enforce/warn/audit restricted, v1.36.
+
+## Bootstrap: cluster/bootstrap-gitops.sh lab3-phase5-gitops (cluster from up.sh, 40 s)
+argo-cd-10.20.13.tgz: SHA-256 OK
+argo-cd-10.20.13.tgz: signature OK (key 2B8F22F57260EFA67BE1C5824B11F800CD9D2252)
+Argo CD installed in 57 s
+Argo CD admin password (shown once; do not paste or save it anywhere): <redacted>
+Root Application created (revision lab3-phase5-gitops)
+platform Synced Healthy
+root Synced Healthy
+web Synced Healthy
+GitOps bootstrap complete: 3 Applications Synced and Healthy in 79 s
+
+## Checks after bootstrap
+argocd pods Ready: 5 of 5 (application-controller, applicationset-controller, redis, repo-server, server)
+argocd-initial-admin-secret: NotFound (deleted by the script; password shown once on the laptop, redacted here)
+web image: ghcr.io/olaolu-ohiomoba/lab3-app@sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493 (from gitops/web/values.yaml)
+Memory used (free -m): 2390 MiB before Argo CD, 3168 MiB after (+778 MiB); node containers: control-plane 914.6 MiB, workers 473.6 / 416 MiB
+
+## Guardrails test against the GitOps-installed app: exit 0 in 99 s
+== Admission
+PASS  A1 team-web: root pod rejected by Pod Security restricted
+PASS  A1 team-batch: root pod rejected by Pod Security restricted
+PASS  A1 load-test: root pod rejected by Pod Security restricted
+PASS  A2 team-batch: pod with no resources got LimitRange defaults (50m 32Mi 200m 64Mi)
+PASS  A3 team-batch: 512Mi container rejected (LimitRange max 256Mi)
+PASS  A4 team-web: 7 copies asked, 6 pods exist; pods "web-7c56864677-w6tzd" is forbidden: exceeded quota: team-quota
+PASS  A5 team-web: NodePort Service refused by quota
+== Network
+PASS  N1 baseline: no-policy namespace -> internet 1.1.1.1:443: OK
+PASS  N1 baseline: no-policy namespace resolves web.team-web.svc.cluster.local: OK 10.96.97.103
+PASS  N2 load-test DNS lookup: OK 10.96.97.103
+PASS  N3 load-test -> web (20 requests): OK web-7c56864677-2w744 web-7c56864677-vn2tk
+PASS  N3 2 different web pods answered through the Service
+PASS  N4 team-batch -> web: blocked 3 times in a row (TIMEOUT)
+PASS  N5 no-policy namespace -> web (team-web ingress): blocked 3 times in a row (TIMEOUT)
+PASS  N6 web pod -> internet (team-web egress): blocked 3 times in a row (TIMEOUT)
+PASS  N7 no-policy namespace -> team-batch pod 10.244.1.8:8080 (team-batch ingress): blocked 3 times in a row (TIMEOUT)
+
+All guardrail checks passed
+
+## Self-heal (automated sync, selfHeal: true)
+S1 first manual scale web 2 -> 3: spec.replicas back to 2 after 1 s; Argo CD: initiatedBy automated, "successfully synced (all tasks run)"
+S2 first delete of NetworkPolicy team-web/allow-web-from-load-test: recreated within 1 s (new uid), platform Synced Healthy
+Repeated, 3 runs, 3 s apart (ms):
+run 1: scale reverted in 7420 ms; NetworkPolicy recreated in 247 ms
+run 2: scale reverted in 50148 ms; NetworkPolicy recreated in 270 ms
+run 3: scale reverted in 158036 ms; NetworkPolicy recreated in 250 ms
+Explanation (verified, Argo CD v3.6.7 docs/operator-manual/argocd-cmd-params-cm.yaml): self-heal attempts back off
+exponentially: controller.self.heal.backoff.timeout.seconds "2", factor "3", cap.seconds "300" -> 2, 6, 18, 54, 162, 300 s.
+Measured 1, 7.4, 50, 158 s follow it. Why the deleted NetworkPolicy was recreated without that delay each time: not explained.

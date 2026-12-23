@@ -1,14 +1,27 @@
 #!/usr/bin/env bash
-# Proves the Phase 4 team guardrails WORK, not just that the objects exist (P4-5).
-# Expects: cluster/up.sh, `kubectl apply -f platform/teams/`, and the web chart
-# installed as release "web" in team-web.
+# Proves the team guardrails WORK, not just that the objects exist (P4-5; Kyverno checks Phase 5).
+# Expects: cluster/up.sh, then cluster/bootstrap-gitops.sh (Argo CD installs platform/teams,
+# Kyverno, its policies and the web chart as release "web" in team-web).
 #
 # Admission (what the API server lets in):
 #   A1  a root pod is rejected by Pod Security "restricted" in every team namespace
 #   A2  a container with no resources gets the LimitRange defaults
 #   A3  a container asking for more than the LimitRange maximum is rejected
-#   A4  scaling web to 7 copies stops at the quota (6 pods); the Deployment reports "exceeded quota"
+#   A4  a test Deployment asking for 5 more pods next to web's 2 stops at the quota (6 pods) and
+#       reports "exceeded quota" (Phase 5: no longer scales web itself, which Argo CD self-heal reverts)
 #   A5  a NodePort Service is refused by the quota (services.nodeports: 0)
+# Kyverno (Phase 5; the pods below meet Pod Security restricted, so Kyverno is the one that
+# decides; server dry runs, nothing is created):
+#   K1  an image from another registry is refused (allowed-registry)
+#   K2  an image by tag, not digest, is refused (image-by-digest)
+#   K3  a Deployment by tag is refused before any pod exists (autogen)
+#   K4  a container without limits is refused where no LimitRange fills them in (require-requests-limits)
+#   K5  kube-system is excluded: an outside image is admitted there (the CLI can't test exclusions)
+#   K6  scaling Kyverno's admission controller to 0, or deleting it, is refused (protect-kyverno;
+#       at 0 Kyverno removes its own webhook and pods get in unchecked: drill O1)
+#   K7  Kyverno hung (its process frozen with SIGSTOP; the webhook stays, nothing answers): a valid
+#       team pod is refused (fail closed). A NetworkPolicy block was tried first and is unreliable:
+#       I believe the API server keeps using its open connection to Kyverno (found in 5E).
 # Network (what the NetworkPolicies let through), baseline first:
 #   N1  baseline: a pod in a namespace with NO policies reaches the internet and
 #       resolves the web Service, so later "blocked" results mean policy, not a broken client
@@ -40,7 +53,8 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 k get deploy/web -n team-web >/dev/null 2>&1 || die "release web not found in team-web: install the chart first"
 
 cleanup() {
-  k -n team-web scale deploy/web --replicas=2 >/dev/null 2>&1 || true
+  k -n team-web delete deploy quota-probe --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  [[ -n "${frozen:-}" ]] && docker exec "${frozen% *}" kill -CONT "${frozen#* }" >/dev/null 2>&1 || true
   for ns in load-test team-batch; do
     k -n "${ns}" delete pod client --ignore-not-found --grace-period=1 --wait=false >/dev/null 2>&1 || true
   done
@@ -60,7 +74,8 @@ ctr_sc='securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesyste
 
 # Client pod: the app itself, so it also LISTENS on 8080: N7 connects to it, and a
 # pod with nothing listening would refuse the connection even with no policy.
-# No resources set on purpose: the LimitRange fills them in.
+# Resources stated: guardrails-probe has no LimitRange, and Kyverno requires them (Phase 5;
+# A2 still proves the LimitRange defaults).
 client() { # namespace
   k -n "$1" apply -f - >/dev/null <<EOF
 apiVersion: v1
@@ -76,6 +91,7 @@ spec:
       imagePullPolicy: IfNotPresent
       env: [{name: APP_SERVER_NAME, value: client}]
       ${ctr_sc}
+      resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}
 EOF
 }
 
@@ -219,32 +235,48 @@ fi
 
 # Proof comes from the Deployment's ReplicaFailure condition, not from events:
 # Kubernetes merges similar events after 10 and its spam filter then drops them, so a
-# second run soon after the first saw no new event (found in 4E). The condition is set
-# while the quota blocks a pod and removed once the Deployment is healthy again.
-failure() {
-  k -n team-web get deploy/web -o jsonpath='{.status.conditions[?(@.type=="ReplicaFailure")].message}'
-}
-[[ -z "$(failure)" ]] || bad "A4 team-web: ReplicaFailure already set before scaling: $(failure)"
-k -n team-web scale deploy/web --replicas=7 >/dev/null
+# second run soon after the first saw no new event (found in 4E).
+# Phase 5: web is owned by Argo CD (self-heal puts its replica count back), so A4 uses its own
+# Deployment: 5 more pods next to web's 2 (quota 6 pods) -> 4 created, 1 refused.
+# Resources stated explicitly: Kyverno checks the Deployment itself (autogen), and a LimitRange
+# only fills in pods, so a Deployment without them is refused even here (found in 5E).
+k -n team-web apply -f - >/dev/null <<EOF
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: quota-probe}
+spec:
+  replicas: 5
+  selector: {matchLabels: {app: quota-probe}}
+  template:
+    metadata: {labels: {app: quota-probe}}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      ${pod_sc}
+      containers:
+        - name: c
+          image: ${image}
+          command: ["python3", "-I", "-c", "import time; time.sleep(3600)"]
+          ${ctr_sc}
+          resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}
+EOF
 event=""
 for _ in $(seq 1 30); do
-  event=$(failure | grep 'exceeded quota' || true)
+  event=$(k -n team-web get deploy/quota-probe -o jsonpath='{.status.conditions[?(@.type=="ReplicaFailure")].message}' | grep 'exceeded quota' || true)
   [[ -n "${event}" ]] && break
   sleep 1
 done
 sleep 3
-count=$(k -n team-web get pods -l app.kubernetes.io/name=web --no-headers | wc -l)
+count=$(k -n team-web get pods --no-headers | grep -cv Terminating || true)
 if [[ -n "${event}" && "${count}" -eq 6 ]]; then
-  pass "A4 team-web: 7 copies asked, ${count} pods exist; ${event%%, requested*}"
+  pass "A4 team-web: web 2 + 5 asked, ${count} pods exist; ${event%%, requested*}"
 else
   bad "A4 team-web: ${count} pods, ReplicaFailure '${event}'"
 fi
-k -n team-web scale deploy/web --replicas=2 >/dev/null
-k -n team-web rollout status deploy/web --timeout=120s >/dev/null
-# "rolled out" is reported while the 4 removed pods are still listed as Terminating;
-# wait until only 2 remain, so no later step picks a pod that is about to disappear.
+k -n team-web delete deploy quota-probe --wait=false >/dev/null
+# Wait until the probe pods are gone, so no later step meets them.
 for _ in $(seq 1 60); do
-  (( $(k -n team-web get pods -l app.kubernetes.io/name=web --no-headers | wc -l) == 2 )) && break
+  [[ -z "$(k -n team-web get pods -l app=quota-probe --no-headers 2>/dev/null)" ]] && break
   sleep 1
 done
 
@@ -257,7 +289,57 @@ else
   bad "A5 team-web: refused for another reason: ${out}"
 fi
 
-echo "== Network"
+echo "== Kyverno"
+# A pod that meets Pod Security restricted; only the image and resources vary.
+kpod() { # image resources-line
+  cat <<EOF
+apiVersion: v1
+kind: Pod
+metadata: {name: kyverno-check}
+spec:
+  automountServiceAccountToken: false
+  ${pod_sc}
+  containers:
+    - name: c
+      image: $1
+      ${ctr_sc}
+      $2
+EOF
+}
+res='resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}'
+tagged="${image%@*}:latest"
+outside="docker.io/library/python@sha256:${image##*sha256:}"
+# Manifest on stdin, never through a pipe: in a pipeline refused() runs in a subshell and its
+# failure count is lost (failure tests F1/F3 printed FAIL but exited 0; found in 5E).
+refused() { # check-id namespace expected-text description  (manifest on stdin)
+  local out
+  if out=$(k -n "$2" apply --dry-run=server -f - 2>&1); then
+    bad "$1 $4: admitted"
+  elif grep -q "$3" <<<"${out}"; then
+    pass "$1 $4: refused ($3)"
+  else
+    bad "$1 $4: refused for another reason: ${out}"
+  fi
+}
+refused K1 team-web "Policy allowed-registry failed" "team-web image from docker.io" < <(kpod "${outside}" "${res}")
+refused K2 team-web "Policy image-by-digest failed" "team-web image by tag ${tagged##*/}" < <(kpod "${tagged}" "${res}")
+refused K3 team-web "Policy image-by-digest failed" "team-web Deployment by tag" <<EOF
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kyverno-check}
+spec:
+  selector: {matchLabels: {app: kyverno-check}}
+  template:
+    metadata: {labels: {app: kyverno-check}}
+    spec:
+      automountServiceAccountToken: false
+      ${pod_sc}
+      containers:
+        - name: c
+          image: ${tagged}
+          ${ctr_sc}
+          ${res}
+EOF
 k apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: Namespace
@@ -265,6 +347,52 @@ metadata:
   name: ${probe_ns}
   labels: {pod-security.kubernetes.io/enforce: restricted, pod-security.kubernetes.io/enforce-version: v1.36}
 EOF
+refused K4 "${probe_ns}" "Policy require-requests-limits failed" "no limits, no LimitRange (${probe_ns})" \
+  < <(kpod "${image}" 'resources: {requests: {cpu: 50m, memory: 32Mi}}')
+if out=$(kpod "${outside}" "" | k -n kube-system apply --dry-run=server -f - 2>&1); then
+  pass "K5 kube-system: outside image admitted (namespace excluded)"
+else
+  bad "K5 kube-system: refused: ${out}"
+fi
+for op in scale delete; do
+  if [[ "${op}" == scale ]]; then
+    out=$(k -n kyverno scale deploy/kyverno-admission-controller --replicas=0 --dry-run=server 2>&1) && ok=1 || ok=0
+  else
+    out=$(k -n kyverno delete deploy/kyverno-admission-controller --dry-run=server 2>&1) && ok=1 || ok=0
+  fi
+  if (( ok )); then
+    bad "K6 ${op} Kyverno admission controller: allowed"
+  elif grep -q "protect-kyverno-admission-controller" <<<"${out}"; then
+    pass "K6 ${op} Kyverno admission controller: refused (protect-kyverno-admission-controller)"
+  else
+    bad "K6 ${op} Kyverno admission controller: refused for another reason: ${out}"
+  fi
+done
+# K7: freeze the admission controller's process on its kind node (docker exec), then resume it.
+kpod_name=$(k -n kyverno get pod -l app.kubernetes.io/component=admission-controller -o jsonpath='{.items[0].metadata.name}')
+knode=$(k -n kyverno get pod "${kpod_name}" -o jsonpath='{.spec.nodeName}')
+kcid=$(docker exec "${knode}" crictl ps -q --name '^kyverno$' --pod "$(docker exec "${knode}" crictl pods -q --name "${kpod_name}")")
+kpid=$(docker exec "${knode}" crictl inspect -o go-template --template '{{.info.pid}}' "${kcid}")
+[[ "$(docker exec "${knode}" cat "/proc/${kpid}/comm")" == kyverno ]] || die "K7: process ${kpid} on ${knode} is not kyverno"
+frozen="${knode} ${kpid}"
+docker exec "${knode}" kill -STOP "${kpid}"
+k7_start=$(date +%s)
+if k7=$(kpod "${image}" "${res}" | k -n team-batch apply --dry-run=server -f - 2>&1); then
+  bad "K7 team-batch valid pod while Kyverno is hung: admitted"
+elif grep -q 'failed calling webhook' <<<"${k7}"; then
+  pass "K7 team-batch valid pod while Kyverno is hung: refused after $(( $(date +%s) - k7_start )) s (failed calling webhook)"
+else
+  bad "K7 team-batch valid pod while Kyverno is hung: refused for another reason: ${k7}"
+fi
+docker exec "${knode}" kill -CONT "${kpid}"
+frozen=""
+# Kyverno must answer again before the network part creates pods.
+for _ in $(seq 1 30); do
+  kpod "${image}" "${res}" | k -n team-batch apply --dry-run=server -f - >/dev/null 2>&1 && break
+  sleep 1
+done
+
+echo "== Network"
 for ns in "${probe_ns}" load-test team-batch; do client "${ns}"; done
 for ns in "${probe_ns}" load-test team-batch; do
   k -n "${ns}" wait --for=condition=Ready pod/client --timeout=90s >/dev/null || die "client pod in ${ns} not Ready"

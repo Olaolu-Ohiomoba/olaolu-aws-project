@@ -1,6 +1,6 @@
 # Lab 3: Kubernetes Platform: Resource Limits, Autoscaling and GitOps
 
-> **Status: Phase 4 (Helm chart and team guardrails) complete (2026-12-22); Phase 5 (GitOps with Argo CD and Kyverno policies) next.** The cluster is built from code each session; sections below marked *planned* describe the agreed design and are rewritten as each phase is built and tested.
+> **Status: Phase 5 (GitOps with Argo CD and Kyverno policies) built and tested (2026-12-23); Phase 6 (RBAC and drills) next.** The cluster is built from code each session; sections below marked *planned* describe the agreed design and are rewritten as each phase is built and tested.
 > Local lab cluster (kind) on a laptop; lab measurements only; not a production system.
 
 ## 1. Summary
@@ -80,8 +80,8 @@ flowchart TB
 
 - Lab 1 complete (repository, branch protection, required checks); Lab 2's app (`labs/02-web-tier/ansible/roles/webapp/files/app.py`).
 - Workstation: WSL 2 (Ubuntu 24.04) and Docker Desktop with WSL integration (engine 29.10.1), running.
-- Tools, installed by [`cluster/install-tools.sh`](cluster/install-tools.sh) from the pins in [`cluster/versions.env`](cluster/versions.env) (SHA-256 checked; Helm's GPG signature and Trivy's Sigstore signature checked): kind v0.33.0, kubectl v1.36.8, Helm v4.3.3, cosign v3.1.7, Trivy v0.77.0. Node image Kubernetes v1.36.4, pinned by digest.
-- Laptop budget (measured in Phase 2): the empty 3-node cluster uses about 0.85 GiB of the 15.5 GiB Docker can use.
+- Tools, installed by [`cluster/install-tools.sh`](cluster/install-tools.sh) from the pins in [`cluster/versions.env`](cluster/versions.env) (SHA-256 checked; Helm's GPG signature and the Sigstore signatures of Trivy and the Kyverno CLI checked): kind v0.33.0, kubectl v1.36.8, Helm v4.3.3, cosign v3.1.7, Trivy v0.77.0, Kyverno CLI v1.20.0. Node image Kubernetes v1.36.4, pinned by digest. In the cluster (Phase 5): Argo CD v3.6.7 (chart 10.20.13) and Kyverno v1.20.0 (chart 3.10.0), pinned by version, checksum and image digest.
+- Laptop budget (measured): the empty 3-node cluster uses about 0.85 GiB of the 15.5 GiB Docker can use (Phase 2); Argo CD and Kyverno add about 1.7 GiB (Phase 5).
 - No AWS resources and no AWS credentials, except in the optional EKS phase.
 
 ## 6. Implementation
@@ -92,7 +92,7 @@ flowchart TB
 | 2 | Tools and cluster as code; memory measured; NetworkPolicy enforcement test | Complete (2026-12-19) |
 | 3 | Container and image CI: Dockerfile, leaking test job, Trivy, registry | Complete (2026-12-21) |
 | 4 | Helm chart and team guardrails (quotas, limits, network rules, Pod Security) | Complete (2026-12-22) |
-| 5 | GitOps with Argo CD and policy as code with Kyverno, tested in CI | Planned |
+| 5 | GitOps with Argo CD and policy as code with Kyverno, tested in CI | Built and tested (2026-12-23) |
 | 6 | RBAC and the main drills (memory leak, `git revert` rollback, denied manual change, load test) | Planned |
 | 7 | Stretch, optional: disruption budget and node drain, further failure drills, image signing | Planned |
 | 8 | EKS session, after a go/no-go check (laptop apply, destroyed the same day) | Planned |
@@ -264,6 +264,57 @@ flowchart TB
 - The autoscaler is off until metrics-server is installed in a later phase; quotas and limits are sized for this laptop, not for production.
 - The package role Write is not yet proven by a publish: re-running the last publish would rebuild the images and move the `6ff250b` tag to new digests, so the proof comes with the next real publish (a lasting `denied` would fail it loudly).
 
+### Phase 5: GitOps with Argo CD, and Kyverno policies tested in CI
+
+**Goal:** nothing is installed in the cluster by hand except Argo CD; Argo CD installs the team platform, Kyverno, its policies and the app from Git, and puts back anything changed by hand; Kyverno refuses images from other registries, images by tag and containers without explicit requests and limits; the policies are tested in CI with good and bad examples, and the whole stack is rebuilt from Git and tested on every pull request.
+
+| Part | What was done | Result |
+| --- | --- | --- |
+| 5-A | Design P5-1 to P5-8: Argo CD by Helm chart, pinned and signature-checked, then an "app of apps" from `gitops/`; Kyverno and its policies as two Argo CD apps; three policies; CLI tests with good and bad examples; a fail-closed test; CI switched to GitOps at the pull request's commit | Agreed; earlier decisions re-checked (ADR-002 and ADR-004 hold, with the notes added in this phase). Rejected: installing Kyverno by script (not GitOps), Kyverno's legacy `ClusterPolicy` (refused by Kyverno 1.20, below) |
+| 5-B | Facts checked (2026-12-22, release pages, chart files and source) | Argo CD v3.6.7 (supports Kubernetes 1.34–1.37); chart 10.20.13 with the same SHA-256 in the chart index, GitHub's record of the file and a download, and a valid PGP signature from the key in Argo CD's README. **Kyverno 1.20 no longer enforces its legacy `ClusterPolicy` type: it refuses to create one**, so the policies use the new `ValidatingPolicy` (CEL rules). Kyverno CLI v1.20.0: SHA-256 plus a Sigstore signature from Kyverno's release workflow. Argo CD self-heal backs off: 2 s, then ×3 each time, up to 5 min |
+| 5-C | [`cluster/bootstrap-gitops.sh`](cluster/bootstrap-gitops.sh): downloads the Argo CD chart, checks its SHA-256 and signature, installs it with images pinned by digest into a namespace enforcing Pod Security `restricted`, prints the first admin password once (never in CI) and deletes its Secret, creates the `root` Application for a branch or commit, and waits until every Application is Synced and Healthy. [`gitops/root/`](gitops/root/) creates the apps in order (sync waves) | Argo CD in 57 s; `platform` and `web` Synced and Healthy at 79 s; guardrails test 16 of 16 against the GitOps-installed app. Self-heal: a manual scale-down was undone in 1 s, then 7.4 s, 50 s and 158 s on repeats (the documented back-off); a deleted NetworkPolicy came back in about 0.25 s every time ([p5-01](evidence/p5-01-gitops-bootstrap-and-self-heal.txt)) |
+| 5-D | Kyverno CLI pinned and checked (SHA-256 + signer); three `ValidatingPolicy` rules in [`policies/`](policies/): [`allowed-registry`](policies/allowed-registry.yaml) (only `ghcr.io/olaolu-ohiomoba/`), [`image-by-digest`](policies/image-by-digest.yaml), [`require-requests-limits`](policies/require-requests-limits.yaml) (CPU and memory, requests and limits, every container incl. init containers); Deny mode, webhook failure policy `Fail`, also checked on Deployments, Jobs and CronJobs before any pod exists; system namespaces excluded by name. [`policies/tests/`](policies/tests/): 11 example manifests. Kyverno chart 3.10.0 (SHA-256 in 3 places) with its 7 images pinned by digest, as Argo CD apps `kyverno` (wave 1, server-side apply, namespace enforcing `restricted`) and `kyverno-policies` (wave 2); `check-pins.sh` also compares the chart version Argo CD installs with `versions.env` | `kyverno test`: 35 of 35 expectations met; a wrong expectation turns it red; a wrong signer stops the CLI install. Bootstrap from the branch: **5 apps Synced and Healthy in 154 s**; policies ready; a Deployment by tag refused in the cluster. Pod Security runs **before** Kyverno, so a pod failing both is refused by Pod Security first ([p5-02](evidence/p5-02-kyverno-policies-and-gitops.txt)) |
+| 5-E | Outage drills, then Kyverno checks added to [`tests/guardrails-test.sh`](tests/guardrails-test.sh) (K1–K7, below); a built-in `ValidatingAdmissionPolicy`, [`protect-kyverno.yaml`](policies/protect-kyverno.yaml), and `replicas: 1` stated in the Kyverno app | **Scaling Kyverno's admission controller to 0 removes Kyverno's own webhook, so pods are admitted unchecked (fails open)**, even with the failure policy `Fail`; Kyverno does this on a clean shutdown (upstream issues [#6554](https://github.com/kyverno/kyverno/issues/6554), [#19195](https://github.com/kyverno/kyverno/issues/19195)). With Kyverno hung (process frozen) the webhook stays and pods are **refused after 10 s** (fails closed). Measured without the new protection: Argo CD restored the replica in 4.4 s, but policies were off for **about 38 s**. With it, scaling to 0 or deleting the controller is refused. Guardrails test 24 of 24, twice in a row and again after the push; each of the 4 protections deleted in turn turned its checks red ([p5-03](evidence/p5-03-kyverno-outage-drills.txt)) |
+| 5-F | [`tests/policy-check.sh`](tests/policy-check.sh) (P1 `kyverno test`; P2 the chart rendered with the digest from [`gitops/web/values.yaml`](gitops/web/values.yaml) must pass all 3 policies, with the expected number of passes; P3 the bad examples must fail). New CI job `lab3-policy` (installs and checks cosign, the Kyverno CLI and Helm; checks the Kyverno chart's SHA-256 and signature; runs `policy-check.sh`). `lab3-cluster` now reads the digest from `gitops/web/values.yaml` and bootstraps Argo CD at the pull request's own commit, instead of a manual `helm install` | Failure tests on copies: a tag in the deploy file and a weakened registry policy each turned it red. Checkov on the workflow: 256 passed, 0 failed. Local simulation: `lab3-policy` 75 s; bootstrap at the full commit SHA (the `root` app tracked that exact commit), 5 apps in 177 s, guardrails 24 of 24 |
+| 5-G | PR #44 with a failure test | 13 of 13 checks green; on the runner (Ubuntu 26.04.1) `lab3-policy` 10 s and `lab3-cluster` **276 s** (159 s in Phase 4). Failure test: a commit deploying `digest: latest` turned `lab3-policy` red at P2 (9 s) and `lab3-cluster` red at its digest step (6 s), the other 11 green ([p5-04](evidence/p5-04-lab3-policy-red.png)); reverted, 13 of 13 green |
+
+**Kyverno checks in the guardrails test** (pods that meet Pod Security `restricted`, so Kyverno is the one deciding; server dry runs): K1 an image from another registry is refused; K2 an image by tag is refused; K3 a Deployment by tag is refused before any pod exists; K4 a container without limits is refused where no LimitRange fills them in; K5 `kube-system` is excluded (an outside image is admitted there); K6 scaling Kyverno's admission controller to 0, or deleting it, is refused; K7 with Kyverno hung, a valid team pod is refused.
+
+**Measurements (lab measurements, 2026-12-22/23):**
+
+| Measurement | Result |
+| --- | --- |
+| Deploy: manual `helm install --wait` (Phase 4, the "before") | 11.2 s, digest typed by hand |
+| Deploy: GitOps bootstrap from Git, empty cluster to 5 apps Synced and Healthy | 154–214 s on the laptop (Argo CD itself 55–57 s); digest read from Git |
+| Memory added by Argo CD / by Argo CD and Kyverno | about 0.8 GiB / about 1.7 GiB (`free -m`) |
+| Self-heal after a manual scale-down | 1 s; on repeats 7.4 s, 50 s, 158 s (back-off) |
+| Kyverno outage: hung / scaled to 0 without protection | valid pod refused after 10 s / bad pod admitted for about 38 s |
+| Guardrails test (24 checks) | 102–108 s on the laptop |
+| CI: `lab3-policy` / `lab3-cluster` | 9–10 s / 276 s (estimate before measuring: 7–10 minutes) |
+
+**Problems found and fixed:**
+
+| Problem | Cause | Fix |
+| --- | --- | --- |
+| Kyverno's legacy `ClusterPolicy` could not be used | Kyverno 1.20 refuses to create the legacy types and its CLI blocks them (chart README, release notes) | `ValidatingPolicy` (`policies.kyverno.io/v1`) with CEL rules |
+| A test row for an excluded namespace passed whatever result was expected, even "fail" | The Kyverno CLI marks such rows "Excluded" and counts them as passed | The exclusion is proven on the cluster instead (K5) |
+| `kyverno apply` exits 0 when given no resources | A chart that failed to render would pass silently | `policy-check.sh` requires exactly "workloads × 3" passes |
+| Scaling Kyverno to 0 switched policy enforcement off | Kyverno deletes its webhook on a clean shutdown; `failurePolicy: Fail` only covers a Kyverno that is down or unreachable | Built-in `ValidatingAdmissionPolicy` refuses scale below 1 and delete (no webhook to remove); `replicas: 1` stated so Argo CD also reverts a scale-down |
+| The first version of that protection let `kubectl scale --replicas=0` through (found by K6) | A `Scale` object leaves `replicas` out when it is 0; the rule read "absent" as "not set" | Absent counts as 0 for a `Scale`, as 1 (the default) for a Deployment; scale 0 refused, 1 and 2 allowed |
+| Blocking Kyverno with a NetworkPolicy did not make pods fail closed in the test (admitted for 60 s, twice); it had worked once right after a Kyverno restart | I believe the API server keeps using its open connection to Kyverno (not checked further) | K7 freezes Kyverno's process (SIGSTOP) on its node instead: the webhook stays, nothing answers |
+| Two failure tests printed FAIL but the script exited 0 | `kpod … \| refused …` ran the check in a pipeline subshell, so the failure count was lost: CI would have stayed green | Input by process substitution, no pipe; both failure tests re-run, exit 1 |
+| A Deployment without resources was refused even in `team-web`, which has a LimitRange | Kyverno checks the Deployment itself; a LimitRange fills in only pods | Kept strict (teams state resources; the LimitRange is the backstop for bare pods); A4 now uses its own Deployment with resources, instead of scaling `web`, which Argo CD now owns |
+| `root` stayed OutOfSync, retrying with back-off | Argo CD adds two pre-delete finalizers to the `kyverno` app, because the chart has Helm pre-delete hooks; Git listed only one | All three finalizers listed in Git; `root` Synced 4 minutes after a fresh bootstrap |
+| Argo CD could not read a local Git server during development | A plain HTTP file server cannot answer Git's smart protocol ("failed to list refs") | Test from a pushed branch, then from the commit SHA (as CI does) |
+
+**Known limits:**
+- Uninstalling Kyverno is now a break-glass step: the chart's pre-delete hook scales Kyverno to 0, which `protect-kyverno` refuses until its binding is deleted (with Argo CD's self-heal paused, or it comes back).
+- Anyone with cluster-admin can still delete the protection or Kyverno's webhook configuration; Phase 6 (RBAC) makes routine access read-only.
+- A deleted NetworkPolicy was re-created in about 0.25 s every time, with no back-off, unlike a scaled Deployment; not explained yet.
+- Argo CD and Kyverno run one copy each (single-node lab); a hung Kyverno blocks every team pod until it answers (that is the intended fail-closed behaviour).
+- The admin password is printed once on the laptop; Argo CD's interface is reached only by port-forward; Argo CD's own permissions are still broad (ADR-002).
+- `lab3-cluster` tracks the pull request's head commit, which works for pushes to this repository; a pull request from a fork would need its commit fetchable here.
+
 ## 7. Testing and validation
 
 | Test | Phase | Result | Evidence |
@@ -286,9 +337,17 @@ flowchart TB
 | `up.sh` refuses an existing cluster; unpinned node image refused; wrong app digest fails the install | 4 | Passed (3 of 3) | [p4-05](evidence/p4-05-open-phase2-tests.txt) |
 | Checkov: Kubernetes checks on the rendered chart and platform; Dockerfiles in the required job | 4 | 90 passed, 0 failed; Dockerfiles 32 passed, 4 skipped with reasons | [p4-10](evidence/p4-10-chart-checkov-ci-simulation.txt) |
 
-*Planned:* Kyverno policy tests with good and bad manifests (100% of bad ones rejected); an RBAC `kubectl auth can-i` matrix; a k6 load test (2 pods to the autoscaler maximum and back); a full rebuild of the cluster from Git, timed.
+| Argo CD chart and Kyverno CLI and chart: SHA-256 and signature checked; a wrong signer stops the install | 5 | Passed; failure test as expected | [p5-01](evidence/p5-01-gitops-bootstrap-and-self-heal.txt), [p5-02](evidence/p5-02-kyverno-policies-and-gitops.txt) |
+| GitOps bootstrap from Git: every app Synced and Healthy; a manual change undone by self-heal | 5 | Passed (3 full bootstraps of all 5 apps, 154–214 s, plus the first 3-app run; self-heal 1 s, with back-off on repeats) | [p5-01](evidence/p5-01-gitops-bootstrap-and-self-heal.txt), [p5-03](evidence/p5-03-kyverno-outage-drills.txt) |
+| Kyverno policy tests with good and bad manifests: every bad one refused, every good one accepted; a wrong expectation fails | 5 | 35 of 35 (CLI); in `lab3-policy` on every pull request | [p5-02](evidence/p5-02-kyverno-policies-and-gitops.txt), [p5-04](evidence/p5-04-lab3-policy-red.png) |
+| What will be deployed (chart + digest from Git) passes the policies; a tag in the deploy file fails | 5 | Passed; failure test red on PR #44 | [p5-04](evidence/p5-04-lab3-policy-red.png) |
+| Kyverno in the cluster: K1–K7 (registry, tag, Deployment by tag, no limits, exclusion, scale-to-0 protection, fail closed when hung) | 5 | 24 of 24 guardrail checks in 4 runs (laptop, after the push, CI simulation); each protection removed turned its checks red | [p5-03](evidence/p5-03-kyverno-outage-drills.txt) |
+
+*Planned:* an RBAC `kubectl auth can-i` matrix; a k6 load test (2 pods to the autoscaler maximum and back).
 
 ## 8. Failure and recovery
+
+**Phase 5 drills (Kyverno outage):** scaled to 0, Kyverno removed its own webhook and a bad pod was admitted (fails open) until the protection was added; hung, Kyverno blocked pods after 10 s (fails closed); details in Phase 5 and [p5-03](evidence/p5-03-kyverno-outage-drills.txt).
 
 *Planned drills:* a leaking batch job is OOMKilled and contained while the app's error rate is measured; a bad release is rolled back with `git revert` (time to healthy measured); a manual change is denied by RBAC, and one made with break-glass access is reverted by Argo CD.
 
@@ -298,7 +357,9 @@ flowchart TB
 
 **Built in Phase 4:** a chart that installs only by digest and refuses unsafe values; team namespaces that reject anything below Pod Security `restricted` (pinned to v1.36); deny-by-default traffic in and out, with DNS only to the cluster DNS and one named app flow; per-team quotas and default and maximum container limits; no team can expose a Service outside the cluster (no LoadBalancer or NodePort); all of it tested on a throw-away cluster on every pull request; the repository's role on the image packages lowered to Write.
 
-*Planned:* scanned images from one registry only; tools and CI actions pinned and verified; no secrets in Git; Argo CD reached only by port-forward; no cluster credentials in GitHub (Argo CD pulls). Known lab-only exception: metrics-server runs with `--kubelet-insecure-tls` on kind.
+**Built in Phase 5:** only Argo CD is installed by hand, from a checksum- and signature-checked chart with images pinned by digest; Argo CD pulls from the public repository, so GitHub holds no cluster credentials; changes made by hand are undone; Argo CD's first admin password is shown once (never in CI) and its Secret deleted; its interface is reached only by port-forward. Kyverno admits only images from this repository's registry, by digest, with explicit requests and limits; it fails closed when it does not answer, and a built-in admission policy stops it being scaled to 0 or deleted. Argo CD and Kyverno run under Pod Security `restricted`.
+
+*Planned:* RBAC (Phase 6). Known lab-only exception: metrics-server runs with `--kubelet-insecure-tls` on kind.
 
 ## 10. Controls and compliance
 
@@ -307,7 +368,7 @@ Rows in the portfolio [control matrix](../../docs/compliance/control-matrix.md#l
 | # | Control | NIST SP 800-53 Rev. 5 | Phase | Evidence |
 | --- | --- | --- | --- | --- |
 | 3.01 | Images are scanned before merge and before publishing; fixable HIGH/CRITICAL findings block | RA-5; RA-5(2) | 3 | [p3-02](evidence/p3-02-base-image-comparison.txt), [p3-05](evidence/p3-05-lab3-image-red.png) |
-| 3.02 | Tools are installed only after checksum and, where published, signature checks | SI-7(15); CM-14 | 2, 3 | [p2-01](evidence/p2-01-tool-install.txt), [p3-01](evidence/p3-01-tools-cosign-trivy.txt) |
+| 3.02 | Tools and cluster components are installed only after checksum and, where published, signature checks | SI-7(15); CM-14 | 2, 3, 5 | [p2-01](evidence/p2-01-tool-install.txt), [p3-01](evidence/p3-01-tools-cosign-trivy.txt), [p5-01](evidence/p5-01-gitops-bootstrap-and-self-heal.txt), [p5-02](evidence/p5-02-kyverno-policies-and-gitops.txt) |
 | 3.03 | Containers run with least functionality and least privilege | CM-7; AC-6 | 3 | [p3-02](evidence/p3-02-base-image-comparison.txt), [p3-03](evidence/p3-03-restricted-run.txt) |
 | 3.04 | Images are built and tested by CI on every pull request, and the test is shown to fail | SA-11 | 3 | [p3-04](evidence/p3-04-ci-local-simulation.txt), [p3-05](evidence/p3-05-lab3-image-red.png) |
 | 3.05 | Only reviewed code on `main` can publish images, with a short-lived token limited to packages; what runs is pinned to the published digest | CM-5; AC-6 | 3, 4 | [p3-06](evidence/p3-06-first-publish-summary.png), [p3-07](evidence/p3-07-published-images-restricted-run.txt), [p3-08b](evidence/p3-08b-required-checks-api.txt), [p4-09](evidence/p4-09-package-role-write.png) |
@@ -316,6 +377,10 @@ Rows in the portfolio [control matrix](../../docs/compliance/control-matrix.md#l
 | 3.08 | Secure pod settings are enforced at admission and by the chart, pinned to a version | CM-6 | 4 | [p4-02](evidence/p4-02-platform-and-manual-install.txt), [p4-03](evidence/p4-03-guardrails-test.txt), [p4-10](evidence/p4-10-chart-checkov-ci-simulation.txt) |
 | 3.09 | Teams cannot expose Services outside the cluster | CM-7 | 4 | [p4-03](evidence/p4-03-guardrails-test.txt) |
 | 3.10 | Guardrails are tested on a real cluster on every pull request, and the test is shown to fail | SA-11 | 4 | [p4-06](evidence/p4-06-pr43-checks-green.png), [p4-07](evidence/p4-07-lab3-cluster-red.png) |
+| 3.11 | Only images from this repository's registry, by digest, with explicit requests and limits are admitted to team namespaces | CM-7(5); CM-6 | 5 | [p5-02](evidence/p5-02-kyverno-policies-and-gitops.txt), [p5-03](evidence/p5-03-kyverno-outage-drills.txt) |
+| 3.12 | The cluster's configuration comes from Git; changes made by hand are undone automatically | CM-2; CM-6(1) | 5 | [p5-01](evidence/p5-01-gitops-bootstrap-and-self-heal.txt) |
+| 3.13 | The policy engine fails closed when it does not answer, and cannot be switched off by scaling it to 0 | SC-24 | 5 | [p5-03](evidence/p5-03-kyverno-outage-drills.txt) |
+| 3.14 | Policies are tested in CI with good and bad examples, together with what will be deployed, and the test is shown to fail | SA-11 | 5 | [p5-02](evidence/p5-02-kyverno-policies-and-gitops.txt), [p5-04](evidence/p5-04-lab3-policy-red.png) |
 
 *Planned for later phases:* CP-10; CIS Kubernetes Benchmark (version pinned when used) and NIST SP 800-190 (Application Container Security Guide). Implements controls aligned to these frameworks; not a compliance claim.
 
@@ -344,8 +409,11 @@ The `lab3-cluster` CI job builds its cluster inside the GitHub runner and runs `
 - **Test an object's status, not its events.** Events are merged, rate-limited and expire after an hour; the Deployment's own condition is reliable on every run.
 - **A required check that fails at random is worse than no check.** Do not re-run a red check to get green: read why it failed first. The one CI failure was a race in the test (a pod picked while being deleted), and a hidden error message made it look like an empty result.
 - **A linter is not a test.** `helm lint` passed a chart that could not be installed; the CI job now proves the guard by making it fail.
+- **A fail-closed setting is only as good as the ways the component can stop.** Kyverno's `Fail` covered a hung Kyverno, not a clean scale to 0, because Kyverno removes its own webhook on the way out; only a drill showed it, and only a second, built-in control closed it.
+- **Self-heal is not prevention.** Argo CD put Kyverno back in 4 s, but policies were off for 38 s while it started.
+- **A failure test also tests the test.** Deleting each policy in turn showed the script printing FAIL and exiting 0 (a pipeline subshell); without the failure test CI would have stayed green.
 - **Measure before sizing.** Every node reported the whole laptop as free, so without a quota the scheduler would hand out three times the real memory.
 
 ## 15. Next
 
-Phase 5: Argo CD installs the platform and the chart from Git (the 11.2 s manual install and its hand-typed digest become the "before"), and Kyverno policies (explicit limits, no `:latest`, this repository's registry only) are tested in CI with good and bad manifests.
+Phase 6: RBAC (read-only access for daily use, the admin kubeconfig as break-glass, ADR-003) and the main drills: the leaking job contained, a bad release rolled back with `git revert`, a manual change denied, and a k6 load test.

@@ -1,0 +1,112 @@
+# Example manifests for the policy tests: names say what each one should do.
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: good-app, namespace: team-web}
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/olaolu-ohiomoba/lab3-app@sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493
+      resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: bad-registry, namespace: team-web}
+spec:
+  containers:
+    - name: app
+      image: docker.io/library/nginx@sha256:0000000000000000000000000000000000000000000000000000000000000001
+      resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: bad-latest, namespace: team-web}
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/olaolu-ohiomoba/lab3-app:latest
+      resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: bad-tag-only, namespace: team-web}
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/olaolu-ohiomoba/lab3-app:6ff250b
+      resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: bad-no-limits, namespace: team-web}
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/olaolu-ohiomoba/lab3-app@sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493
+      resources: {requests: {cpu: 50m, memory: 32Mi}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: bad-no-cpu-limit, namespace: team-web}
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/olaolu-ohiomoba/lab3-app@sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493
+      resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {memory: 64Mi}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: bad-no-resources, namespace: team-batch}
+spec:
+  containers:
+    - name: app
+      image: ghcr.io/olaolu-ohiomoba/lab3-app@sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493
+      resources: {}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: bad-init-registry, namespace: team-batch}
+spec:
+  initContainers:
+    - name: init
+      image: busybox@sha256:0000000000000000000000000000000000000000000000000000000000000002
+      resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}
+  containers:
+    - name: app
+      image: ghcr.io/olaolu-ohiomoba/lab3-app@sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493
+      resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: system-ns-untouched, namespace: kube-system}
+spec:
+  containers:
+    - name: app
+      image: registry.k8s.io/pause:3.10
+      resources: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: good-deploy, namespace: team-web}
+spec:
+  selector: {matchLabels: {app: d}}
+  template:
+    metadata: {labels: {app: d}}
+    spec:
+      containers:
+        - name: app
+          image: ghcr.io/olaolu-ohiomoba/lab3-app@sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493
+          resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: bad-deploy-tag, namespace: team-web}
+spec:
+  selector: {matchLabels: {app: d}}
+  template:
+    metadata: {labels: {app: d}}
+    spec:
+      containers:
+        - name: app
+          image: ghcr.io/olaolu-ohiomoba/lab3-app:latest
+          resources: {requests: {cpu: 50m, memory: 32Mi}, limits: {cpu: 200m, memory: 64Mi}}

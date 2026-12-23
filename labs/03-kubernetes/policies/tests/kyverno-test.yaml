@@ -1,0 +1,26 @@
+# kyverno test policies/tests  -> every bad example must be refused, every good one accepted.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: lab3-policies
+policies:
+  - ../allowed-registry.yaml
+  - ../image-by-digest.yaml
+  - ../require-requests-limits.yaml
+resources:
+  - resources.yaml
+results:
+  # allowed-registry
+  - {kind: Pod, policy: allowed-registry, isValidatingPolicy: true, result: pass, resources: [good-app, bad-latest, bad-tag-only, bad-no-limits, bad-no-cpu-limit, bad-no-resources]}
+  - {kind: Pod, policy: allowed-registry, isValidatingPolicy: true, result: fail, resources: [bad-registry, bad-init-registry]}
+  # image-by-digest
+  - {kind: Pod, policy: image-by-digest, isValidatingPolicy: true, result: pass, resources: [good-app, bad-registry, bad-no-limits, bad-no-cpu-limit, bad-no-resources]}
+  - {kind: Pod, policy: image-by-digest, isValidatingPolicy: true, result: fail, resources: [bad-latest, bad-tag-only]}
+  # require-requests-limits
+  - {kind: Pod, policy: require-requests-limits, isValidatingPolicy: true, result: pass, resources: [good-app, bad-registry, bad-latest, bad-tag-only, bad-init-registry]}
+  - {kind: Pod, policy: require-requests-limits, isValidatingPolicy: true, result: fail, resources: [bad-no-limits, bad-no-cpu-limit, bad-no-resources]}
+  # Deployments (autogen): checked before any pod is created
+  - {kind: Deployment, policy: allowed-registry, isValidatingPolicy: true, result: pass, resources: [good-deploy, bad-deploy-tag]}
+  - {kind: Deployment, policy: image-by-digest, isValidatingPolicy: true, result: pass, resources: [good-deploy]}
+  - {kind: Deployment, policy: image-by-digest, isValidatingPolicy: true, result: fail, resources: [bad-deploy-tag]}
+  - {kind: Deployment, policy: require-requests-limits, isValidatingPolicy: true, result: pass, resources: [good-deploy, bad-deploy-tag]}

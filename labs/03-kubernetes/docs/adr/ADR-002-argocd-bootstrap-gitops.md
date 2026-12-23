@@ -32,3 +32,12 @@ There are two ways to connect Git and a cluster. In a **push** model, CI holds c
 1. **Install every component with `helm install` from the script.** Rejected: not GitOps; a rollback is not a `git revert`; drift is not detected.
 2. **Push model: CI runs `helm upgrade` against the cluster.** Rejected: needs cluster credentials in GitHub and a network path from GitHub's runners to the laptop.
 3. **Flux instead of Argo CD.** Not chosen: both are pull-based GitOps tools; Argo CD is the one named in the roadmap, and its web interface makes sync and drift easy to show as evidence.
+
+## Phase 5 note (2026-12-23)
+
+Built as decided, with these differences:
+- Argo CD is installed by its own script, [`cluster/bootstrap-gitops.sh`](../../cluster/bootstrap-gitops.sh), run after `up.sh`, not by `up.sh` itself: the cluster can still be created without it. The chart is checked by SHA-256 and PGP signature, and Argo CD's images are pinned by digest.
+- Argo CD tracks `main` on the laptop; in CI it tracks the pull request's own commit, so the pipeline tests exactly what will be merged.
+- metrics-server and RBAC are not installed yet (later phases).
+- Kyverno is installed by Argo CD from its upstream chart, pinned by version in Git; the chart file's checksum and signature are checked in CI (`lab3-policy`), because Argo CD itself fetches by version only.
+- Measured: self-heal undoes a manual change within seconds, but backs off on repeats (7 s, 50 s, 158 s); a self-healed component can still be gone for a while (Kyverno: about 38 s), so self-heal is not used as a security control on its own (ADR-004 note).
