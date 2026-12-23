@@ -39,5 +39,16 @@ else
   echo "ok    kind-config.yaml sets no node image"
 fi
 
+# The Kyverno chart version Argo CD installs must be the one pinned (and checked) here.
+kyv_app="$(dirname "${env_file}")/../gitops/root/templates/kyverno.yaml"
+if [[ -f "${kyv_app}" ]]; then
+  app_ver="$(awk '/^ *targetRevision:/ {print $2; exit}' "${kyv_app}")"
+  if [[ "${app_ver}" == "${pin[KYVERNO_CHART_VERSION]:-}" ]]; then echo "ok    Kyverno chart ${app_ver} in Argo CD = versions.env"
+  else bad "Kyverno chart in gitops/root/templates/kyverno.yaml (${app_ver}) differs from versions.env (${pin[KYVERNO_CHART_VERSION]:-none})"; fi
+  if grep -vqE '@sha256:[0-9a-f]{64}"\}$' <<<"$(grep -E '^ +image: \{tag:' "${kyv_app}")"; then
+    bad "an image in gitops/root/templates/kyverno.yaml is not pinned by digest"
+  else echo "ok    Kyverno images in Argo CD pinned by digest"; fi
+fi
+
 if (( problems > 0 )); then echo "${problems} pin problem(s)"; exit 1; fi
 echo "All pins OK"
