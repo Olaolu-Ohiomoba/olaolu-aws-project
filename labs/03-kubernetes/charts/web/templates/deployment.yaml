@@ -48,6 +48,10 @@ spec:
             - name: APP_SERVER_NAME
               valueFrom:
                 fieldRef: {fieldPath: metadata.name}
+            {{- if .Values.healthFault }}
+            - name: APP_HEALTH_FAULT
+              value: "1"
+            {{- end }}
             {{- with .Values.appVersion }}
             - name: APP_VERSION
               value: {{ . | quote }}
