@@ -1,0 +1,25 @@
+# Accepted risk (Lab 3 Phase 6, decided by Olu 2026-12-23): fixable HIGH findings in the k6 binary.
+# Used ONLY for the lab3-k6 image (build-and-check.sh --ignorefile); never for the app or leaker.
+# Why: no k6 release is clean yet (v2.4.0 and v1.8.3 both built with Go 1.26.11, x/net 0.62.0);
+# the fix is upstream. Rejected: building k6 from source with our own dependency changes.
+# Compensating controls: k6 runs for minutes only, as a Job in load-test; network rules let it
+# reach only web on 8080; non-root, read-only file system, no listening port; we own the target.
+# Owner: Olaolu Ohiomoba. Every entry expires on 2027-01-31: after that the Trivy gate fails
+# again by itself, which forces a re-check (move to a fixed k6 release, or decide again).
+vulnerabilities:
+  - id: CVE-2026-97044
+    paths: [usr/local/bin/k6]
+    statement: "golang.org/x/net v0.62.0 and Go stdlib 1.26.11 (fixed: x/net 0.64.0, Go 1.26.12)"
+    expired_at: 2027-01-31
+  - id: CVE-2026-97048
+    paths: [usr/local/bin/k6]
+    statement: "Go stdlib 1.26.11: crafted Content-Type/Content-Disposition header (fixed: Go 1.26.12)"
+    expired_at: 2027-01-31
+  - id: CVE-2026-97049
+    paths: [usr/local/bin/k6]
+    statement: "Go stdlib 1.26.11: Content-Disposition header parsing (fixed: Go 1.26.12)"
+    expired_at: 2027-01-31
+  - id: CVE-2026-97053
+    paths: [usr/local/bin/k6]
+    statement: "Go stdlib 1.26.11: an HTTPS proxy could observe content (fixed: Go 1.26.12)"
+    expired_at: 2027-01-31

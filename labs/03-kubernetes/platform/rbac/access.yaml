@@ -1,0 +1,34 @@
+# Who can do what (ADR-003, Phase 6). People get READ access only; Argo CD is the only routine
+# writer; the admin kubeconfig kind writes is break-glass. Groups come from the organisation
+# field of each person's short-lived client certificate (cluster/issue-cert.sh).
+# Built-in "view" role: get/list/watch on most objects, NO Secrets, NO exec, NO port-forward;
+# it can read pod logs.
+---
+# Platform viewers (daily use, e.g. olu-viewer): read-only everywhere.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: platform-viewers-view
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: platform-viewers}
+---
+# Team web developers: read-only in their own namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: team-web-devs-view
+  namespace: team-web
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: team-web-devs}
+---
+# Team batch developers: read-only in their own namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: team-batch-devs-view
+  namespace: team-batch
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: Group, name: team-batch-devs}

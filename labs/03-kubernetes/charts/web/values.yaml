@@ -16,6 +16,10 @@ appVersion: ""
 
 containerPort: 8080
 
+# Drill only (Phase 6, bad release): true makes /health answer 500, so new pods never become
+# Ready and the rolling update stops with the old pods still serving. Never true on main.
+healthFault: false
+
 service:
   port: 80
 
@@ -41,8 +45,9 @@ probes:
   readiness: {path: /health, periodSeconds: 5, failureThreshold: 2}
   liveness: {path: /health, periodSeconds: 10, failureThreshold: 3}
 
-# OFF until metrics-server is installed (a later phase): without metrics the HPA
-# cannot read CPU and does nothing. maxReplicas 4 fits the team-web quota (6 pods).
+# OFF by default: needs metrics-server (installed by Argo CD from Phase 6; gitops/web/values.yaml
+# turns it on). CPU % is measured against the REQUEST (50m), so 70% = 35m per pod.
+# maxReplicas 4 fits the team-web quota (6 pods: 4 + 1 rolling update + 1 spare).
 autoscaling:
   enabled: false
   minReplicas: 2

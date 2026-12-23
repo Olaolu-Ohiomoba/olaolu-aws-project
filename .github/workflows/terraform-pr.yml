@@ -12,19 +12,21 @@ name: Terraform PR
 #                    the Lambda runtime, no AWS credentials (Lab 6 Phase 5)
 #   lab3-checks   -> Lab 3 shell scripts (shellcheck) and tool/image pins (every tool has a
 #                    SHA-256, every image a digest), no credentials (Lab 3 Phase 2)
-#   lab3-image    -> Lab 3 app + leaker images: build, smoke test (non-root, read-only,
+#   lab3-image    -> Lab 3 app, leaker + k6 images: build, smoke test (non-root, read-only,
 #                    /health, OOM kill) and Trivy gate (fixable HIGH/CRITICAL fail);
 #                    pushes nothing, no credentials (Lab 3 Phase 3). Publishing is a
 #                    separate workflow on main only (lab3-image-publish.yml).
 #   lab3-policy   -> Lab 3 Kyverno policies without a cluster: Kyverno CLI and chart pinned and
-#                    signature-checked, kyverno test (good/bad examples), the web chart rendered
+#                    and metrics-server chart (SHA-256) + image (signature) checked,
+#                    kyverno test (good/bad examples), the web chart rendered
 #                    with the digest from gitops/web/values.yaml must pass; no credentials
 #                    (Lab 3 Phase 5)
 #   lab3-cluster  -> Lab 3 Helm chart + team guardrails: chart lint and guard tests, checkov on
 #                    the rendered manifests, then a throw-away kind cluster on the runner:
 #                    Argo CD bootstrapped at this PR's commit installs platform, Kyverno, its
 #                    policies and the app from Git, then tests/guardrails-test.sh (admission,
-#                    Kyverno incl. fail closed, network); no credentials (Lab 3 Phases 4-5)
+#                    Kyverno incl. fail closed, network), tests/rbac-test.sh (access with real
+#                    certificates) and tests/metrics-check.sh; no credentials (Lab 3 Phases 4-6)
 #   cost-estimate -> Infracost cost comment for the roots in infracost.yml; comment only,
 #                    NOT a required check (a vendor outage must not block merges); no AWS
 #                    credentials (Lab 6 Phase 3)
@@ -282,7 +284,7 @@ jobs:
       - name: Build, smoke test and Trivy gate (no push)
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: labs/03-kubernetes/image/build-and-check.sh "lab3-app:pr-${HEAD_SHA}" "lab3-leaker:pr-${HEAD_SHA}" "${HEAD_SHA}"
+        run: labs/03-kubernetes/image/build-and-check.sh "lab3-app:pr-${HEAD_SHA}" "lab3-leaker:pr-${HEAD_SHA}" "lab3-k6:pr-${HEAD_SHA}" "${HEAD_SHA}"
 
   # Lab 3 chart + team guardrails on a REAL cluster (Lab 3 Phase 4, P4-7). Runs always, so it
   # can be a required check. The kind cluster lives only inside this runner and is thrown
@@ -322,6 +324,21 @@ jobs:
           cosign verify-blob "${tgz}" --bundle "${tgz}.sigstore.json" \
             --certificate-identity "${KYVERNO_SIGNER_WORKFLOW}@refs/tags/${KYVERNO_VERSION}" \
             --certificate-oidc-issuer "${KYVERNO_SIGNER_ISSUER}"
+
+      - name: metrics-server (the one Argo CD installs) - chart SHA-256 + image signature
+        # No chart signature is published; the image is signed by the Kubernetes release identity
+        # in the older .sig format, which cosign 3 reads only with --new-bundle-format=false.
+        run: |
+          # shellcheck disable=SC1091
+          source cluster/versions.env
+          cd "$RUNNER_TEMP"
+          tgz="metrics-server-${METRICS_SERVER_CHART_VERSION}.tgz"
+          curl -sSfLO "https://github.com/kubernetes-sigs/metrics-server/releases/download/metrics-server-helm-chart-${METRICS_SERVER_CHART_VERSION}/${tgz}"
+          echo "${METRICS_SERVER_CHART_SHA256}  ${tgz}" | sha256sum --check --strict -
+          cosign verify "${METRICS_SERVER_IMAGE%%:v*}@${METRICS_SERVER_IMAGE##*@}" --new-bundle-format=false \
+            --certificate-identity "${METRICS_SERVER_SIGNER}" \
+            --certificate-oidc-issuer "${METRICS_SERVER_SIGNER_ISSUER}" > /dev/null
+          echo "metrics-server image signature: verified (${METRICS_SERVER_SIGNER})"
 
       - name: Policy checks (kyverno test; rendered chart passes; bad examples fail)
         run: tests/policy-check.sh
@@ -393,6 +410,12 @@ jobs:
 
       - name: Guardrails test (admission, Kyverno incl. fail closed, network)
         run: tests/guardrails-test.sh "${WEB_REPOSITORY}@${WEB_DIGEST}"
+
+      - name: Access test (real short-lived certificates; who can and cannot do what)
+        run: tests/rbac-test.sh
+
+      - name: Autoscaling prerequisites (metrics API answers; web autoscaler reads CPU)
+        run: tests/metrics-check.sh
 
       - name: Diagnostics (only on failure)
         if: failure()
