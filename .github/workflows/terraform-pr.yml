@@ -406,15 +406,25 @@ jobs:
           cluster/up.sh
 
       - name: GitOps bootstrap at this PR's commit (Argo CD installs everything from Git)
+        id: bootstrap
         run: cluster/bootstrap-gitops.sh "${HEAD_SHA}"
 
       - name: Guardrails test (admission, Kyverno incl. fail closed, network)
+        # Each test runs whenever the cluster was bootstrapped, even if an earlier test failed,
+        # so one failure cannot hide another (found in the Phase 6 failure test).
+        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
         run: tests/guardrails-test.sh "${WEB_REPOSITORY}@${WEB_DIGEST}"
 
       - name: Access test (real short-lived certificates; who can and cannot do what)
+        # Each test runs whenever the cluster was bootstrapped, even if an earlier test failed,
+        # so one failure cannot hide another (found in the Phase 6 failure test).
+        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
         run: tests/rbac-test.sh
 
       - name: Autoscaling prerequisites (metrics API answers; web autoscaler reads CPU)
+        # Each test runs whenever the cluster was bootstrapped, even if an earlier test failed,
+        # so one failure cannot hide another (found in the Phase 6 failure test).
+        if: ${{ !cancelled() && steps.bootstrap.outcome == 'success' }}
         run: tests/metrics-check.sh
 
       - name: Diagnostics (only on failure)
