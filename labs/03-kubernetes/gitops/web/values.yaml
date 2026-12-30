@@ -5,4 +5,4 @@
 autoscaling:
   enabled: true
 image:
-  digest: sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493
+  digest: sha256:be7c21cda955e2059ee1cd0659eec67d3f800ccee93eacbdbd68480344228757
