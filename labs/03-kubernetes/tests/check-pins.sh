@@ -50,5 +50,16 @@ if [[ -f "${kyv_app}" ]]; then
   else echo "ok    Kyverno images in Argo CD pinned by digest"; fi
 fi
 
+# metrics-server (Phase 6): chart version and image in Argo CD = versions.env, image by digest.
+ms_app="$(dirname "${env_file}")/../gitops/root/templates/metrics-server.yaml"
+if [[ -f "${ms_app}" ]]; then
+  app_ver="$(awk '/^ *targetRevision:/ {print $2; exit}' "${ms_app}")"
+  if [[ "${app_ver}" == "${pin[METRICS_SERVER_CHART_VERSION]:-}" ]]; then echo "ok    metrics-server chart ${app_ver} in Argo CD = versions.env"
+  else bad "metrics-server chart in ${ms_app##*/} (${app_ver}) differs from versions.env (${pin[METRICS_SERVER_CHART_VERSION]:-none})"; fi
+  app_tag="$(awk -F'"' '/^ +tag: "/ {print $2; exit}' "${ms_app}")"
+  if [[ "${app_tag}" =~ @sha256:[0-9a-f]{64}$ && "${pin[METRICS_SERVER_IMAGE]:-}" == *":${app_tag}" ]]; then echo "ok    metrics-server image in Argo CD pinned by digest = versions.env"
+  else bad "metrics-server image in ${ms_app##*/} (${app_tag:-none}) not by digest or differs from versions.env"; fi
+fi
+
 if (( problems > 0 )); then echo "${problems} pin problem(s)"; exit 1; fi
 echo "All pins OK"
