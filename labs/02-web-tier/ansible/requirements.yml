@@ -1,6 +1,18 @@
 ---
 # Collections this playbook needs beyond ansible-core.
 # Install: ansible-galaxy collection install -r requirements.yml
+# (also read by ansible-lint in CI and by the Packer build, galaxy_file)
+#
+# ansible.posix 2.2.2, installed from its GitHub repository at the exact commit
+# the 2.2.2 tag points to, not from Ansible Galaxy:
+# - Galaxy was down (HTTP 503) for over a day from 2026-12-29 and blocked every merge,
+#   because the required lab2-checks job installed the collection from it;
+# - the old ">=2.2.0,<3.0.0" range was not a pin: any new 2.x release was picked up.
+# The project publishes no release files on GitHub, so a file checksum is not possible;
+# Git checks the content against this commit ID (SHA-1). A wrong ID stops the install.
+# To update: take the commit of the new release tag from
+# https://github.com/ansible-collections/ansible.posix/tags and change it here.
 collections:
-  - name: ansible.posix
-    version: ">=2.2.0,<3.0.0"
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: e98d9a0756458be1ac710988498000973889075c
