@@ -20,8 +20,8 @@ job="k6-${name}"
 
 result() {
   # Wait for the Job to finish (complete or failed), then print k6's summary and failures.
-  local deadline=$((SECONDS + 900)) phase=""
-  while (( SECONDS < deadline )); do
+  local until=$((SECONDS + 2400)) phase=""
+  while (( SECONDS < until )); do
     phase="$(kubectl -n "$NS" get job "$job" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type}{end}')"
     [[ "$phase" == *Complete* || "$phase" == *Failed* ]] && break
     sleep 5
@@ -37,6 +37,10 @@ if [[ "${2:-}" == "--result" ]]; then result; exit $?; fi
 
 rate="${2:?rate missing}"; duration="${3:?duration missing}"; wait_mode="${4:-wait}"
 [[ "$rate" =~ ^[0-9]{1,4}$ && "$duration" =~ ^[0-9]{1,4}[sm]$ ]] || { echo "bad rate/duration" >&2; exit 2; }
+# The Job's time limit follows the run: duration + 5 minutes. (A fixed 20-minute limit stopped
+# a 25-minute drill run early and its pod, with k6's summary, was deleted: found in Phase 6.)
+secs=${duration%[sm]}; [[ "$duration" == *m ]] && secs=$((secs * 60))
+deadline=$((secs + 300))
 
 kubectl -n "$NS" delete job "$job" --ignore-not-found --wait=true >/dev/null
 kubectl -n "$NS" create configmap k6-script --from-file=k6-load.js="${here}/k6-load.js" \
@@ -51,7 +55,7 @@ metadata:
   labels: {app.kubernetes.io/name: k6, drill: "${name}"}
 spec:
   backoffLimit: 0
-  activeDeadlineSeconds: 1200
+  activeDeadlineSeconds: ${deadline}
   ttlSecondsAfterFinished: 3600
   template:
     metadata:
@@ -87,6 +91,6 @@ spec:
         - name: tmp
           emptyDir: {sizeLimit: 16Mi}
 EOF
-echo "started ${job}: ${rate} requests/s for ${duration} ($(date -u +%H:%M:%SZ))"
+echo "started ${job}: ${rate} requests/s for ${duration}, Job limit ${deadline} s ($(date -u +%H:%M:%SZ))"
 [[ "$wait_mode" == "--no-wait" ]] && exit 0
 result
