@@ -6,3 +6,5 @@ autoscaling:
   enabled: true
 image:
   digest: sha256:e17a0358fc1e7c551fe6bbdaad894f036d1d909f485cecbcba98bb9eeb4cc493
+# DRILL (Phase 6, bad release): new pods fail /health; revert this commit to recover.
+healthFault: true
