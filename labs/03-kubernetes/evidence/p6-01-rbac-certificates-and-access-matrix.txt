@@ -1,0 +1,120 @@
+Lab 3 Phase 6, part 6C: RBAC with real short-lived client certificates (2026-12-23, local kind cluster lab3, Kubernetes v1.36.4)
+Lab measurement. Private keys never printed; kubeconfigs mode 600 in ~/.kube/lab3.
+
+== Admin identity kind writes (break-glass) ==
+ATTRIBUTE                                           VALUE
+Username                                            kubernetes-admin
+Groups                                              [kubeadm:cluster-admins system:authenticated]
+
+== Bindings (platform/rbac/access.yaml; applied by hand for this first run, Argo CD app 'access' after the push) ==
+NAME                    ROLE               AGE   USERS   GROUPS             SERVICEACCOUNTS
+platform-viewers-view   ClusterRole/view   54s           platform-viewers   
+NAMESPACE            NAME                                                ROLE                                                  AGE     USERS
+team-batch           team-batch-devs-view                                ClusterRole/view                                      96s          
+team-web             team-web-devs-view                                  ClusterRole/view                                      96s          
+
+== Run 1 ==
+PASS  I0 olu-viewer: identity 'olu-viewer ["platform-viewers","system:authenticated"]'
+PASS  I0 outsider: identity 'outsider ["no-bindings","system:authenticated"]'
+PASS  I0 batch-dev: identity 'batch-dev ["team-batch-devs","system:authenticated"]'
+PASS  I0 web-dev: identity 'web-dev ["team-web-devs","system:authenticated"]'
+PASS  M  olu-viewer list pods -: want yes, got yes
+PASS  M  olu-viewer get pods/log team-web: want yes, got yes
+PASS  M  olu-viewer list deployments kyverno: want yes, got yes
+PASS  M  olu-viewer list secrets argocd: want no, got no
+PASS  M  olu-viewer get secrets team-web: want no, got no
+PASS  M  olu-viewer create pods/exec team-web: want no, got no
+PASS  M  olu-viewer create pods/portforward team-web: want no, got no
+PASS  M  olu-viewer patch deployments team-web: want no, got no
+PASS  M  olu-viewer update deployments/scale kyverno: want no, got no
+PASS  M  olu-viewer delete pods team-web: want no, got no
+PASS  M  olu-viewer delete validatingadmissionpolicybindings -: want no, got no
+PASS  M  olu-viewer delete validatingwebhookconfigurations -: want no, got no
+PASS  M  olu-viewer create clusterrolebindings -: want no, got no
+PASS  M  olu-viewer update certificatesigningrequests/approval -: want no, got no
+PASS  M  olu-viewer impersonate users -: want no, got no
+PASS  M  web-dev list pods team-web: want yes, got yes
+PASS  M  web-dev get pods/log team-web: want yes, got yes
+PASS  M  web-dev list pods team-batch: want no, got no
+PASS  M  web-dev list pods argocd: want no, got no
+PASS  M  web-dev list secrets team-web: want no, got no
+PASS  M  web-dev patch deployments team-web: want no, got no
+PASS  M  web-dev create pods/exec team-web: want no, got no
+PASS  M  batch-dev list jobs team-batch: want yes, got yes
+PASS  M  batch-dev list pods team-web: want no, got no
+PASS  M  outsider list pods team-web: want no, got no
+PASS  M  outsider list pods -: want no, got no
+PASS  R1 viewer scales web (server dry run): Forbidden
+PASS  R2 viewer reads Argo CD secrets: Forbidden
+PASS  R3 viewer deletes the Kyverno protection: Forbidden
+PASS  R4 web-dev deletes a web pod: Forbidden
+Result: 34 passed, 0 failed
+
+== Certificate lifetime (requested 1 h) ==
+subject=O = platform-viewers, CN = olu-viewer
+notBefore=Dec 23 21:17:26 2026 GMT
+notAfter=Dec 23 22:22:26 2026 GMT
+now: Wed Dec 23 21:22:40 UTC 2026
+Leftover CSR objects:
+No resources found
+Files:
+-rw-r--r-- batch-dev.crt
+-rw------- batch-dev.kubeconfig
+-rw-r--r-- olu-viewer.crt
+-rw------- olu-viewer.kubeconfig
+-rw-r--r-- outsider.crt
+-rw------- outsider.kubeconfig
+-rw-r--r-- web-dev.crt
+-rw------- web-dev.kubeconfig
+
+== F1: delete ClusterRoleBinding platform-viewers-view -> viewer 'yes' rows must fail ==
+clusterrolebinding.rbac.authorization.k8s.io "platform-viewers-view" deleted
+FAIL  M  olu-viewer list pods -: want yes, got no
+FAIL  M  olu-viewer get pods/log team-web: want yes, got no
+FAIL  M  olu-viewer list deployments kyverno: want yes, got no
+Result: 31 passed, 3 failed
+exit 1
+clusterrolebinding.rbac.authorization.k8s.io/platform-viewers-view created
+rolebinding.rbac.authorization.k8s.io/team-web-devs-view unchanged
+rolebinding.rbac.authorization.k8s.io/team-batch-devs-view unchanged
+
+== F2: extra RoleBinding giving team-web-devs 'edit' -> web-dev 'no' rows must fail ==
+rolebinding.rbac.authorization.k8s.io/f2-edit created
+FAIL  M  web-dev list secrets team-web: want no, got yes
+FAIL  M  web-dev patch deployments team-web: want no, got yes
+FAIL  M  web-dev create pods/exec team-web: want no, got yes
+FAIL  R4 web-dev deletes a web pod: allowed
+Result: 30 passed, 4 failed
+exit 1
+rolebinding.rbac.authorization.k8s.io "f2-edit" deleted from team-web namespace
+
+== F3: issue-cert.sh refusals (first attempt used user 'x', refused for length: retested) ==
+tester system:masters              -> ERROR: group 'system:masters': use lower-case letters, digits, dashes (no system: groups)
+tester kubeadm:cluster-admins      -> ERROR: group 'kubeadm:cluster-admins': use lower-case letters, digits, dashes (no system: groups)
+tester kubeadm-cluster-admins      -> ERROR: kubeadm groups and users are refused
+kubeadm-admin viewers              -> ERROR: kubeadm groups and users are refused
+tester viewers 13                  -> ERROR: hours must be 1-12
+tester viewers 0                   -> ERROR: hours must be 1-12
+Tester viewers                     -> ERROR: user 'Tester': use lower-case letters, digits, dashes
+
+== Final run ==
+Result: 34 passed, 0 failed
+
+== After push (0fca96a): fresh cluster, bootstrap-gitops.sh lab3-phase6-rbac: 6 Applications Synced and Healthy in 153 s (Argo CD 59 s); bindings now applied by Argo CD app 'access' ==
+NAME               SYNC STATUS   HEALTH STATUS
+access             Synced        Healthy
+kyverno            Synced        Healthy
+kyverno-policies   Synced        Healthy
+platform           Synced        Healthy
+root               Synced        Healthy
+web                Synced        Healthy
+Result: 34 passed, 0 failed
+
+== Manual-change drill (2026-12-23 ~21:35 UTC) ==
+D1 viewer: kubectl scale web --replicas=1 -> Error from server (Forbidden): User "olu-viewer" cannot patch resource "deployments/scale" ... in the namespace "team-web"
+D2 break-glass admin scaled web 2 -> 1: Argo CD self-heal restored 2 replicas after 0.96 s
+D3 break-glass admin deleted ClusterRoleBinding platform-viewers-view: Argo CD recreated it after 0.51 s; viewer can-i list pods -A = yes
+Argo CD records: access and web last operation automated=true, Succeeded
+Final run:
+Result: 34 passed, 0 failed
+Note: bootstrap printed the one-time Argo CD admin password to the session console (not to this file); cluster deleted at session end. Future bootstraps run with CI=1.

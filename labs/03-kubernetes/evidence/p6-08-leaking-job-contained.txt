@@ -1,0 +1,41 @@
+p6-08: A leaking batch job is contained by its memory limit; recovery by commit (Lab 3 Phase 6, drill C)
+Lab measurements. Leaker image ghcr.io/olaolu-ohiomoba/lab3-leaker@sha256:660a9d08... (published from main),
+grows 10 MB every 0.5 s; Job in team-batch with limit 64Mi, backoffLimit 2; deployed only through Git
+(new Argo CD app batch, wave 3). team-batch quota: 3 pods, limits 1 CPU / 256Mi.
+
+Run 1 (2026-12-30, under k6 50 requests/s): push 22:36:44, Argo CD created the Job 22:37:08 (24 s).
+  try 1 22:37:07-22:37:10, try 2 22:37:20-22:37:24, try 3 22:37:45-22:37:49: each OOMKilled, exit 137
+  (Kubernetes waits about 10 s, then 20 s between tries). 22:37:58 Job Failed (BackoffLimitExceeded);
+  Argo CD app batch Degraded. Web: 0 restarts; k6: 0 failed requests; node lab3-worker2 rose about
+  60 MiB per try (600 -> 663 MiB) and fell straight back.
+Run 2 (2026-12-31, fresh cluster bootstrapped at the drill branch): same result, 3 x OOMKilled 137, batch
+  Degraded, root Degraded (it rolls up its children), web 2/2 with 0 restarts.
+Recovery by commit c420dbd (remove the batch app and the Job): push 14:14:09, batch app and its Job and
+  pods gone 14:14:57 (48 s, Argo CD's own check, no manual refresh); 7 apps Synced and Healthy, root
+  Healthy. Afterwards: metrics check pass, access test 34/34, guardrails test all passed.
+
+== Watcher run 1 (2 s; argo=[revision sync health] job=[...] pods=[name:phase:reason+exit] web-restarts nodes)
+22:32:55 argo=[] job=[] pods=[] web-restarts=[000] nodes=[lab3-worker=735.1MiB lab3-worker2=580.5MiB ]
+22:37:08 argo=[47330e2 Synced Progressing] job=[active=1 failed= ] pods=[6bczx:Pending: ] web-restarts=[000] nodes=[lab3-worker=755.4MiB lab3-worker2=635.6MiB ]
+22:37:13 argo=[47330e2 Synced Progressing] job=[active=1 failed= ] pods=[6bczx:Running:OOMKilled137 ] web-restarts=[000] nodes=[lab3-worker=755.2MiB lab3-worker2=600.3MiB ]
+22:37:18 argo=[47330e2 Synced Progressing] job=[active= failed=1 ] pods=[6bczx:Failed:OOMKilled137 ] web-restarts=[000] nodes=[lab3-worker=753.3MiB lab3-worker2=600.7MiB ]
+22:37:23 argo=[47330e2 Synced Progressing] job=[active=1 failed=1 ] pods=[4jfpp:Running: 6bczx:Failed:OOMKilled137 ] web-restarts=[000] nodes=[lab3-worker=754.9MiB lab3-worker2=662.8MiB ]
+22:37:28 argo=[47330e2 Synced Progressing] job=[active=1 failed=1 ] pods=[4jfpp:Failed:OOMKilled137 6bczx:Failed:OOMKilled137 ] web-restarts=[000] nodes=[lab3-worker=757.5MiB lab3-worker2=600.2MiB ]
+22:37:34 argo=[47330e2 Synced Progressing] job=[active= failed=2 ] pods=[4jfpp:Failed:OOMKilled137 6bczx:Failed:OOMKilled137 ] web-restarts=[000] nodes=[lab3-worker=757.3MiB lab3-worker2=601.5MiB ]
+22:37:48 argo=[47330e2 Synced Progressing] job=[active=1 failed=2 ] pods=[29dsw:Running: 4jfpp:Failed:OOMKilled137 6bczx:Failed:OOMKilled137 ] web-restarts=[000] nodes=[lab3-worker=769.4MiB lab3-worker2=663.6MiB ]
+22:37:53 argo=[47330e2 Synced Progressing] job=[active=1 failed=2 ] pods=[29dsw:Failed:OOMKilled137 4jfpp:Failed:OOMKilled137 6bczx:Failed:OOMKilled137 ] web-restarts=[000] nodes=[lab3-worker=758MiB lab3-worker2=600.3MiB ]
+22:37:58 argo=[47330e2 Synced Degraded] job=[active= failed=3 FailureTargetFailed] pods=[29dsw:Failed:OOMKilled137 4jfpp:Failed:OOMKilled137 6bczx:Failed:OOMKilled137 ] web-restarts=[000] nodes=[lab3-worker=758.3MiB lab3-worker2=599.8MiB ]
+
+== Watcher run 2 and recovery
+14:09:52 argo=[] job=[] pods=[] web-restarts=[] nodes=[lab3-worker=145.1MiB lab3-worker2=146.3MiB ]
+14:12:05 argo=[47330e2 Synced Progressing] job=[active=1 failed= ] pods=[zvlct:Pending: ] web-restarts=[0] nodes=[lab3-worker=942.1MiB lab3-worker2=404.1MiB ]
+14:12:13 argo=[47330e2 Synced Progressing] job=[active=1 failed= ] pods=[zvlct:Running: ] web-restarts=[0] nodes=[lab3-worker=940.6MiB lab3-worker2=442.3MiB ]
+14:12:18 argo=[47330e2 Synced Progressing] job=[active= failed=1 ] pods=[zvlct:Failed:OOMKilled137 ] web-restarts=[0] nodes=[lab3-worker=892.1MiB lab3-worker2=453.9MiB ]
+14:12:23 argo=[47330e2 Synced Progressing] job=[active= failed=1 ] pods=[zvlct:Failed:OOMKilled137 ] web-restarts=[00] nodes=[lab3-worker=1.046GiB lab3-worker2=452.2MiB ]
+14:12:29 argo=[47330e2 Synced Progressing] job=[active=1 failed=1 ] pods=[tpkkm:Running: zvlct:Failed:OOMKilled137 ] web-restarts=[00] nodes=[lab3-worker=1.085GiB lab3-worker2=439.6MiB ]
+14:12:34 argo=[47330e2 Synced Progressing] job=[active= failed=2 ] pods=[tpkkm:Failed:OOMKilled137 zvlct:Failed:OOMKilled137 ] web-restarts=[00] nodes=[lab3-worker=1.073GiB lab3-worker2=438.9MiB ]
+14:12:50 argo=[47330e2 Synced Progressing] job=[active=1 failed=2 ] pods=[n6578:Running: tpkkm:Failed:OOMKilled137 zvlct:Failed:OOMKilled137 ] web-restarts=[00] nodes=[lab3-worker=1.006GiB lab3-worker2=443.1MiB ]
+14:12:55 argo=[47330e2 Synced Progressing] job=[active= failed=3 FailureTargetFailed] pods=[n6578:Failed:OOMKilled137 tpkkm:Failed:OOMKilled137 zvlct:Failed:OOMKilled137 ] web-restarts=[00] nodes=[lab3-worker=1.009GiB lab3-worker2=437.8MiB ]
+14:13:00 argo=[47330e2 Synced Degraded] job=[active= failed=3 FailureTargetFailed] pods=[n6578:Failed:OOMKilled137 tpkkm:Failed:OOMKilled137 zvlct:Failed:OOMKilled137 ] web-restarts=[00] nodes=[lab3-worker=1.007GiB lab3-worker2=436.5MiB ]
+14:14:55 argo=[47330e2 Synced Degraded] job=[] pods=[] web-restarts=[00] nodes=[lab3-worker=946.5MiB lab3-worker2=418.5MiB ]
+14:15:00 argo=[] job=[] pods=[] web-restarts=[00] nodes=[lab3-worker=960.1MiB lab3-worker2=406.6MiB ]

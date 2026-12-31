@@ -1,0 +1,50 @@
+p6-06: Deploy by commit under load, the gap it found, and the fix (Lab 3 Phase 6, drill A)
+Lab measurements, 2026-12-30, kind cluster lab3 (laptop), Argo CD tracking branch lab3-phase6-drills.
+Load: k6 (lab3-k6@sha256:5b64d0b7...) as a Job in load-test, 50 requests/s constant rate, through the web Service; a request fails on non-200 or after 5 s.
+
+Run            Change (commit)                          Push (GitHub)  Argo started  Rollout  Requests  Failed
+A  deploy      digest e17a0358 -> be7c21cd (f5c2eaa)    16:52:03       16:52:55      15 s     30,001    30 (0.09%)
+B  fix         preStop sleep 5 s in chart (9d68fe7)    17:20:47       17:25:54      20 s     24,001    37 (0.15%)
+C  control     none                                     -              -             -        30,001     0
+D  proof       digest be7c21cd -> e17a0358 (25b4fff)    17:50:41       17:54:55      20 s     30,001     0
+
+A: 26 failures 16:53:03-16:53:16 while each old pod stopped (connection refused/reset, then 5 s timeouts),
+   4 isolated timeouts 16:54:24-16:55:11 (around the autoscaler going 2 -> 3 at 16:54:31).
+   Cause of the 26: Kubernetes removes a stopping pod from the Service at the same time as it sends SIGTERM;
+   the app stops listening at once on SIGTERM, so requests already routed to it fail.
+B: fix = Kubernetes' built-in preStop sleep (no shell in the image) of 5 s before SIGTERM; schema 0-20, 0 = off.
+   Its own rollout still stopped OLD pods (no hook): 30 failures in 3 bursts, one per old pod, as predicted;
+   7 isolated timeouts afterwards (17:27:01, 17:27:39-40) with the new pods steady.
+C: nothing changing: 0 failures; load balanced across 3 pods (20-26m CPU each).
+D: all stopped pods had the hook: 0 failures in the rollout window and in the whole 10 minutes,
+   including an autoscaler step 2 -> 3 at 17:53:24. p95 1.59 ms; max 1.31 s (one slow request).
+
+Open (not explained): Argo CD took 52 s, 5 min 7 s and 4 min 14 s from push to rollout; the expected maximum
+is about 3 min (120 s poll + up to 60 s jitter). The isolated timeouts in A and B came only in the ~2 minutes
+after the set of pods changed, never in the control run; they did not appear in D.
+
+== Run D watcher (1 s; argo=[revision sync health] deploy=[image ready updated unavailable] pods=[name:ready:status])
+17:49:56 argo=[9d68fe7 Synced Healthy op=Succeeded] deploy=[img=be7c21c ready=2/2 upd=2 unavail=] pods=[7667555956-lb2dn:1/1:Running 7667555956-xxhtx:1/1:Running ]
+17:53:24 argo=[9d68fe7 Synced Healthy op=Succeeded] deploy=[img=be7c21c ready=2/2 upd=2 unavail=] pods=[7667555956-lb2dn:1/1:Running 7667555956-pf9w9:0/1:ContainerCreating 7667555956-xxhtx:1/1:Running ]
+17:53:26 argo=[9d68fe7 Synced Progressing op=Succeeded] deploy=[img=be7c21c ready=3/3 upd=3 unavail=] pods=[7667555956-lb2dn:1/1:Running 7667555956-pf9w9:1/1:Running 7667555956-xxhtx:1/1:Running ]
+17:53:28 argo=[9d68fe7 Synced Healthy op=Succeeded] deploy=[img=be7c21c ready=3/3 upd=3 unavail=] pods=[7667555956-lb2dn:1/1:Running 7667555956-pf9w9:1/1:Running 7667555956-xxhtx:1/1:Running ]
+17:54:55 argo=[25b4fff Synced Progressing op=Running] deploy=[img=e17a035 ready=3/4 upd=1 unavail=1] pods=[54b9b78d94-7jzkn:0/1:Running 7667555956-lb2dn:1/1:Running 7667555956-pf9w9:1/1:Running 7667555956-xxhtx:1/1:Running ]
+17:54:57 argo=[25b4fff Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=3/4 upd=1 unavail=1] pods=[54b9b78d94-7jzkn:0/1:Running 7667555956-lb2dn:1/1:Running 7667555956-pf9w9:1/1:Running 7667555956-xxhtx:1/1:Running ]
+17:55:01 argo=[25b4fff Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=3/4 upd=1 unavail=1] pods=[54b9b78d94-7jzkn:1/1:Running 54b9b78d94-c5ndc:0/1:ContainerCreating 7667555956-lb2dn:1/1:Running 7667555956-pf9w9:1/1:Terminating 7667555956-xxhtx:1/1:Running ]
+17:55:03 argo=[25b4fff Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=3/4 upd=2 unavail=1] pods=[54b9b78d94-7jzkn:1/1:Running 54b9b78d94-c5ndc:0/1:Running 7667555956-lb2dn:1/1:Running 7667555956-pf9w9:1/1:Terminating 7667555956-xxhtx:1/1:Running ]
+17:55:09 argo=[25b4fff Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=3/4 upd=3 unavail=1] pods=[54b9b78d94-5kbn2:0/1:Running 54b9b78d94-7jzkn:1/1:Running 54b9b78d94-c5ndc:1/1:Running 7667555956-lb2dn:1/1:Terminating 7667555956-xxhtx:1/1:Running ]
+17:55:15 argo=[25b4fff Synced Healthy op=Succeeded] deploy=[img=e17a035 ready=3/3 upd=3 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 54b9b78d94-c5ndc:1/1:Running 7667555956-xxhtx:1/1:Terminating ]
+17:55:20 argo=[25b4fff Synced Healthy op=Succeeded] deploy=[img=e17a035 ready=3/3 upd=3 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 54b9b78d94-c5ndc:1/1:Running ]
+17:55:30 argo=[25b4fff Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=3/3 upd=3 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 54b9b78d94-c5ndc:1/1:Running ]
+17:55:46 argo=[25b4fff Synced Healthy op=Succeeded] deploy=[img=e17a035 ready=3/3 upd=3 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 54b9b78d94-c5ndc:1/1:Running ]
+18:02:55 watcher end
+
+== Run D k6 summary
+== k6-proof: SuccessCriteriaMetComplete
+  █ THRESHOLDS 
+    http_req_failed
+    ✓ 'rate<0.01' rate=0.00%
+    http_req_duration..............: avg=1.29ms p(95)=1.59ms p(99)=1.84ms max=1.31s  
+    http_req_failed................: 0.00%  0 out of 30001
+    http_reqs......................: 30001  47.969722/s
+    iterations.....................: 30001  47.969722/s

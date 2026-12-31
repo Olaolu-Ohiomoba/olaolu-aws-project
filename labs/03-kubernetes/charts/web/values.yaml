@@ -20,6 +20,13 @@ containerPort: 8080
 # Ready and the rolling update stops with the old pods still serving. Never true on main.
 healthFault: false
 
+# Seconds a stopping pod keeps serving before it gets SIGTERM (Kubernetes' built-in preStop
+# sleep: no shell needed, the image has none). Kubernetes removes a stopping pod from the
+# Service at the same time as it signals it, and the app stops listening at once on SIGTERM;
+# without this pause, requests already routed to the pod fail (Phase 6 drill A: 26 failures
+# per rollout under load). 0 turns it off. Must stay well below the 30 s grace period.
+preStopSleepSeconds: 5
+
 service:
   port: 80
 
