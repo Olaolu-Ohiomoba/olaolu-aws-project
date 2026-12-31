@@ -1,0 +1,50 @@
+p6-07: Bad release stopped by the rolling update, rolled back with git revert (Lab 3 Phase 6, drill B)
+Lab measurements, 2026-12-30, kind cluster lab3 (laptop), Argo CD tracking branch lab3-phase6-drills.
+Bad release = chart value healthFault: true (new pods answer /health with 500). Rollout settings: one extra pod,
+none removed before a new one is Ready (maxSurge 1, maxUnavailable 0); readiness /health every 5 s;
+progress deadline 600 s. Load: k6 50 requests/s through the web Service (lab3-k6 by digest).
+
+Step                                  Commit    Push (GitHub)  Argo acted  Result
+Bad release 1                         50da6ad   21:28:46       21:29:26    1 new pod 0/1 (500), liveness restarts -> CrashLoopBackOff; old pods 1/1
+  Degraded (deadline)                           -              21:39:44    ProgressDeadlineExceeded; Argo CD app web Degraded
+Revert 1, waiting for Argo CD         6184289   21:50:10       -           Synced Healthy 21:54:26 = 4 min 16 s after the push
+Bad release 2                         3625708   22:26:34       22:26:56    same stop as release 1
+Revert 2, manual refresh (22:28:34)   d1e12ee   22:28:19       22:28:36    Synced Healthy 22:28:38 = 19 s after the push (4 s after the refresh)
+
+Users: k6 recorded 0 failed requests from 21:28:13 to 21:39:48 (bad release 1, stuck rollout, Degraded),
+and 0 failure lines in the run covering bad release 2 and revert 2 (log read to ~22:4x; final summary not
+collected because the cluster was deleted before the run ended). The old pods were never touched: the same
+ReplicaSet served throughout with 0 restarts, and each revert only removed the broken pod.
+Not measured: 21:39:48-21:48:45 and revert 1 under load. The k6 Job had a fixed 20-minute limit (harness bug)
+and was stopped at 21:48:45 with its summary; fixed in 5128222 (limit = run + 5 min), checked 1m -> 360 s.
+Manual refresh = annotation argocd.argoproj.io/refresh=normal on the web Application, admin kubeconfig
+(break-glass): it asks Argo CD to read Git now and changes nothing in the cluster by hand.
+
+== Watcher, bad release 1 and revert 1 (1 s; argo=[revision sync health op] deploy=[image ready updated unavailable])
+21:28:13 argo=[25b4fff Synced Healthy op=Succeeded] deploy=[img=e17a035 ready=2/2 upd=2 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running ]
+21:29:26 argo=[50da6ad OutOfSync Healthy op=Running] deploy=[img=e17a035 ready=2/2 upd=2 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running ]
+21:29:28 argo=[50da6ad Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=1 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-q9kzh:0/1:Running ]
+21:32:05 argo=[50da6ad Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=1 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-q9kzh:0/1:CrashLoopBackOff ]
+21:32:51 argo=[50da6ad Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=1 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-q9kzh:0/1:Running ]
+21:33:58 argo=[50da6ad Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=1 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-q9kzh:0/1:CrashLoopBackOff ]
+21:36:40 argo=[50da6ad Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=1 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-q9kzh:0/1:Running ]
+21:37:15 argo=[50da6ad Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=1 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-q9kzh:0/1:CrashLoopBackOff ]
+21:39:44 argo=[50da6ad Synced Degraded op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=1 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-q9kzh:0/1:CrashLoopBackOff ]
+21:42:19 argo=[50da6ad Synced Degraded op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=1 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-q9kzh:0/1:Running ]
+21:43:26 argo=[50da6ad Synced Degraded op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=1 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-q9kzh:0/1:CrashLoopBackOff ]
+21:48:33 argo=[50da6ad Synced Degraded op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=1 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-q9kzh:0/1:Running ]
+21:49:37 argo=[50da6ad Synced Degraded op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=1 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-q9kzh:0/1:CrashLoopBackOff ]
+21:54:26 argo=[6184289 Synced Healthy op=Succeeded] deploy=[img=e17a035 ready=2/2 upd=2 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running ]
+21:58:12 watcher end
+
+== Watcher, bad release 2 and revert 2
+22:26:02 argo=[6184289 Synced Healthy op=Succeeded] deploy=[img=e17a035 ready=2/2 upd=2 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running ]
+22:26:56 argo=[3625708 OutOfSync Healthy op=Running] deploy=[img=e17a035 ready=2/2 upd=2 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-n7hcb:0/1:ContainerCreating ]
+22:26:58 argo=[3625708 Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=1 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-n7hcb:0/1:Running ]
+22:28:36 argo=[d1e12ee Synced Progressing op=Running] deploy=[img=e17a035 ready=2/2 upd=2 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-n7hcb:0/1:Terminating ]
+22:28:38 argo=[d1e12ee Synced Healthy op=Succeeded] deploy=[img=e17a035 ready=2/2 upd=2 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 74b54c7445-n7hcb:0/1:Terminating ]
+22:28:42 argo=[d1e12ee Synced Healthy op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=3 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 54b9b78d94-qrvzj:0/1:Running 74b54c7445-n7hcb:0/1:Terminating ]
+22:28:46 argo=[d1e12ee Synced Healthy op=Succeeded] deploy=[img=e17a035 ready=2/3 upd=3 unavail=1] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 54b9b78d94-qrvzj:0/1:Running ]
+22:28:47 argo=[d1e12ee Synced Progressing op=Succeeded] deploy=[img=e17a035 ready=3/3 upd=3 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 54b9b78d94-qrvzj:1/1:Running ]
+22:28:49 argo=[d1e12ee Synced Healthy op=Succeeded] deploy=[img=e17a035 ready=3/3 upd=3 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 54b9b78d94-qrvzj:1/1:Running ]
+22:38:23 argo=[47330e2 Synced Healthy op=Succeeded] deploy=[img=e17a035 ready=3/3 upd=3 unavail=] pods=[54b9b78d94-5kbn2:1/1:Running 54b9b78d94-7jzkn:1/1:Running 54b9b78d94-qrvzj:1/1:Running ]

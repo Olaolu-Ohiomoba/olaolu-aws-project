@@ -35,3 +35,7 @@ The owner of this portfolio works in identity and access management; identity ru
 1. **Use the admin kubeconfig every day.** Rejected: makes GitOps optional and least privilege impossible to show.
 2. **Service-account tokens for people.** Rejected: service accounts are meant for workloads; using them for people hides who did what.
 3. **An external identity provider (OpenID Connect) for the cluster.** Not chosen for now: realistic, but needs an identity provider and API server flags on kind; noted as a future improvement (Lab 5 covers federation).
+
+## Phase 6 note (2026-12-31)
+
+Built as decided ([README Phase 6](../../README.md#phase-6-rbac-autoscaling-and-the-main-drills)), with three findings: (1) the certificate's common name becomes the user and its organisation field the group, as documented, now proven on the cluster (`kubectl auth whoami`); (2) kind's admin user is in the group `kubeadm:cluster-admins`, not `system:masters`, and the issuing script refuses both kinds of name; (3) Kubernetes cannot revoke a client certificate, so lifetimes are 1 hour in tests and at most 12 hours. The rules are applied by the Argo CD app `access`, so a deleted binding comes back (0.51 s in the drill). Team access exists for `team-web` and `team-batch`; `load-test` has no human group. Break-glass use in Phase 6: approving certificate requests, the drills' manual changes, starting the load-test Jobs and one Argo CD refresh; the accepted risk and its end date are unchanged.

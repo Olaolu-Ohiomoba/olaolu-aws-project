@@ -1,0 +1,39 @@
+Lab 3 Phase 6, part 6D: metrics-server via Argo CD and the web autoscaler (2026-12-23, local kind cluster lab3; branch lab3-phase6-rbac at 61bff26). Lab measurement.
+
+== Supply chain checks (local, before commit) ==
+metrics-server chart 3.14.0 SHA-256 c2ca1185...3422a1: same in chart index, GitHub release asset digest, download. No chart signature published (.prov 404).
+metrics-server image v0.9.2@sha256:4d9d1c00...eadbd1: cosign verify --new-bundle-format=false with identity krel-trust@k8s-releng-prod.iam.gserviceaccount.com, issuer https://accounts.google.com: VERIFIED; wrong identity: refused. (cosign 3 default new-bundle format found no signature: legacy .sig format.)
+check-pins.sh: chart version and image in Argo CD = versions.env; failure test on a copy (3.13.1, changed digest): 2 FAIL, exit 1.
+
+== Fresh cluster, CI=1 bootstrap at the branch: 7 Applications Synced and Healthy in 176 s ==
+NAME               SYNC STATUS   HEALTH STATUS
+access             Synced        Healthy
+kyverno            Synced        Healthy
+kyverno-policies   Synced        Healthy
+metrics-server     Synced        Healthy
+platform           Synced        Healthy
+root               Synced        Healthy
+web                Synced        Healthy
+
+== tests ==
+PASS  metrics API: 2 web pod(s) reported
+PASS  autoscaler web reads CPU: 2% of request (target 70%, 2-4 pods)
+PASS  autoscaler bounds 2-4 (quota 6 pods)
+PASS  web ready replicas 2
+rbac-test.sh: 34 passed, 0 failed; guardrails-test.sh: all guardrail checks passed (103 s) with the autoscaler on
+Finding: metrics-check.sh first run exited 1 silently after its first line: read returns 1 when input has no final newline and set -e stops the script. Fixed (echo after jsonpath).
+Finding: with autoscaling on the Deployment states no replica count, so web starts with 1 pod; the autoscaler raised it to 2 (event below). Short startup window.
+
+== Stepped load from a pod in load-test (our app image, Python loop to http://web.team-web.svc/health) ==
+Step 1 21:57:10-21:59:10 target ~40 req/s: requests ok=4551 errors=0 (38 req/s); web stayed at 2 ready pods (no scale-out)
+Step 2 21:59:10-22:02:10 target ~200 req/s: requests ok=32563 errors=0 (181 req/s); scale to 4 at 21:59:42 (32 s into step 2), 4 ready by 21:59:52
+(The per-15 s watch printed the HPA's MAX column by mistake; the times come from the autoscaler events below and the ready counts.)
+After load: CPU 94% of request at 22:02:48 (4 pods), 8% at 22:03:10, 2% from 22:03:33; scale to 2 at 22:07:49 (~5 min after the drop: scale-down stabilization window 300 s); ready 2 at 22:07:56.
+
+== Autoscaler events ==
+TIME                   MSG
+2026-12-23T21:53:56Z   New size: 2; reason: Current number of replicas below Spec.MinReplicas
+2026-12-23T21:59:42Z   New size: 4; reason: cpu resource utilization (percentage of request) above target
+2026-12-23T22:07:49Z   New size: 2; reason: All metrics below target
+
+Errors seen by the load generator across both steps (incl. 2 new pods joining): 0 of 37114.
